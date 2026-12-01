@@ -1,0 +1,27 @@
+# Python
+.venv/
+venv/
+env/
+__pycache__/
+.pytest_cache/
+*.pyc
+
+# Local configuration
+.env
+.env.*
+!.env.example
+
+# Local runtime data; keep documentation under data/tutorials versioned
+/data/*.db
+/data/*.sqlite
+/data/*.sqlite3
+/data/uploads/
+
+# Local example document
+/contrato_energia.pdf
+
+# Coverage and OS files
+.coverage
+htmlcov/
+.DS_Store
+Thumbs.db

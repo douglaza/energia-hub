@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Tutorial didático da Fase 1 - MVP local do EnergIA Document Review Hub.">
+  <title>Fase 1 - MVP local | EnergIA Document Review Hub</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #19332f;
+      --muted: #526761;
+      --paper: #f5f8f5;
+      --card: #fff;
+      --green: #176b52;
+      --green-light: #e5f3ed;
+      --blue: #e9f1fb;
+      --orange: #fff2df;
+      --line: #d7e2dc;
+      --shadow: 0 12px 32px rgb(25 51 47 / 7%);
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 16px/1.7 "Segoe UI", Arial, sans-serif;
+    }
+
+    a { color: var(--green); }
+
+    .hero {
+      padding: 4rem max(1.25rem, calc((100% - 1040px) / 2));
+      background: linear-gradient(135deg, #123f35, #176b52 65%, #36876a);
+      color: #fff;
+    }
+
+    .hero .eyebrow {
+      margin: 0 0 .7rem;
+      color: #c7eadb;
+      font-size: .85rem;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      max-width: 800px;
+      margin: 0;
+      font-size: clamp(2.2rem, 6vw, 4rem);
+      line-height: 1.08;
+    }
+
+    .hero p {
+      max-width: 740px;
+      margin: 1.2rem 0 0;
+      color: #e4f2eb;
+      font-size: 1.15rem;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 760px);
+      gap: 2rem;
+      max-width: 1040px;
+      margin: 2rem auto 5rem;
+      padding: 0 1.25rem;
+    }
+
+    nav {
+      position: sticky;
+      top: 1rem;
+      align-self: start;
+      padding: 1rem;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--card);
+    }
+
+    nav strong { display: block; margin: 0 0 .5rem; }
+
+    nav a {
+      display: block;
+      padding: .3rem 0;
+      color: var(--muted);
+      font-size: .92rem;
+      text-decoration: none;
+    }
+
+    nav a:hover, nav a:focus { color: var(--green); text-decoration: underline; }
+
+    main { min-width: 0; }
+
+    section, .intro-card {
+      margin-bottom: 1.25rem;
+      padding: clamp(1.2rem, 3vw, 2rem);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: var(--card);
+      box-shadow: var(--shadow);
+    }
+
+    h2 { margin: 0 0 .85rem; font-size: 1.65rem; line-height: 1.25; }
+    h3 { margin: 1.5rem 0 .45rem; font-size: 1.15rem; }
+    p { margin: .65rem 0; }
+    .lead { color: var(--muted); font-size: 1.08rem; }
+    .small { color: var(--muted); font-size: .92rem; }
+
+    .note, .warning, .analogy {
+      margin: 1rem 0;
+      padding: 1rem 1.1rem;
+      border-radius: 12px;
+    }
+
+    .note { border-left: 4px solid var(--green); background: var(--green-light); }
+    .warning { border-left: 4px solid #d9902f; background: var(--orange); }
+    .analogy { border: 1px solid #c9d9ed; background: var(--blue); }
+
+    .diagram {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: .55rem;
+      margin: 1.4rem 0;
+    }
+
+    .box {
+      flex: 1;
+      min-width: 0;
+      padding: .9rem .65rem;
+      border: 1px solid #b9d6c9;
+      border-radius: 12px;
+      background: #f3faf6;
+      text-align: center;
+    }
+
+    .box b { display: block; color: var(--green); }
+    .box span { display: block; margin-top: .25rem; color: var(--muted); font-size: .85rem; }
+    .arrow { align-self: center; color: var(--green); font-size: 1.4rem; font-weight: 700; }
+
+    .stack { display: grid; gap: .55rem; margin: 1.25rem 0; }
+    .stack .box { text-align: left; }
+    .stack .down { color: var(--green); text-align: center; font-weight: 700; }
+
+    .steps { padding-left: 1.3rem; }
+    .steps li { padding-left: .35rem; margin: .6rem 0; }
+
+    code, pre { font-family: Consolas, "Courier New", monospace; }
+    code {
+      padding: .12rem .32rem;
+      border-radius: 5px;
+      background: #eef2ef;
+      font-size: .92em;
+      overflow-wrap: anywhere;
+    }
+
+    pre {
+      overflow-x: auto;
+      padding: 1rem;
+      border-radius: 12px;
+      background: #18332f;
+      color: #eef8f1;
+      font-size: .9rem;
+      line-height: 1.55;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0;
+      font-size: .94rem;
+    }
+
+    th, td { padding: .7rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: var(--green); }
+
+    .pill {
+      display: inline-block;
+      padding: .16rem .55rem;
+      border-radius: 999px;
+      background: var(--green-light);
+      color: var(--green);
+      font-size: .85rem;
+      font-weight: 700;
+    }
+
+    footer {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 0 1.25rem 2rem;
+      color: var(--muted);
+      font-size: .9rem;
+    }
+
+    @media (max-width: 760px) {
+      .layout { grid-template-columns: 1fr; }
+      nav { position: static; }
+      nav a { display: inline-block; margin-right: .8rem; }
+      .diagram { flex-direction: column; }
+      .arrow { transform: rotate(90deg); line-height: 1; }
+    }
+
+    @media print {
+      body { background: #fff; }
+      .hero { padding: 2rem; print-color-adjust: exact; }
+      .layout { display: block; margin: 1rem auto; }
+      nav { display: none; }
+      section, .intro-card { break-inside: avoid; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <p class="eyebrow">EnergIA Document Review Hub · Guia para iniciantes</p>
+    <h1>Fase 1 - MVP local</h1>
+    <p>Um passeio simples por dentro do projeto: o que acontece quando um documento é cadastrado, guardado e revisado por uma pessoa — e como as ferramentas cooperam para isso.</p>
+  </header>
+
+  <div class="layout">
+    <nav aria-label="Índice do tutorial">
+      <strong>Neste tutorial</strong>
+      <a href="#objetivo">O que é o MVP</a>
+      <a href="#arquitetura">Como se organiza</a>
+      <a href="#jornada">Jornada do documento</a>
+      <a href="#tecnologias">Tecnologias</a>
+      <a href="#executar">Como executar</a>
+      <a href="#limites">Limites e próximos passos</a>
+    </nav>
+
+    <main>
+      <div class="intro-card">
+        <p class="lead"><strong>Em uma frase:</strong> este MVP é um pequeno sistema local para registrar documentos, armazenar PDFs, permitir consulta e guardar uma decisão de revisão feita por uma pessoa.</p>
+        <p>Ele não lê nem interpreta o conteúdo do documento, não usa inteligência artificial e não aprova nada sozinho. Seu propósito nesta primeira fase é organizar o fluxo e manter o registro da decisão humana.</p>
+      </div>
+
+      <section id="objetivo">
+        <h2>1. O que quer dizer “MVP local”?</h2>
+        <p><strong>MVP</strong> vem de “produto mínimo viável”: a primeira versão pequena que permite experimentar a ideia principal. <strong>Local</strong> quer dizer que o programa roda no próprio computador e grava seus dados em arquivos e num banco SQLite local.</p>
+        <div class="analogy">
+          <strong>Uma comparação cotidiana</strong>
+          <p>Pense numa pequena recepção de documentos: alguém recebe um contrato, registra suas informações, guarda o arquivo numa pasta e o coloca na bandeja “aguardando análise”. Uma pessoa responsável confere e registra “aprovado” ou “rejeitado”. O programa organiza essa recepção e cria um histórico simples.</p>
+        </div>
+        <p>O projeto é uma API: uma porta de comunicação que recebe pedidos e devolve respostas. Para facilitar a demonstração, o FastAPI também apresenta uma página de teste interativa chamada Swagger UI. Ela não é um aplicativo completo de telas para o público; é uma ferramenta para conversar com a API.</p>
+        <p class="note"><strong>Regra essencial:</strong> todo documento começa como <code>pending_review</code> (aguardando revisão). Só uma decisão humana explícita altera seu status, e essa decisão fica registrada no histórico.</p>
+      </section>
+
+      <section id="arquitetura">
+        <h2>2. Como as partes se organizam?</h2>
+        <p>O sistema foi dividido em camadas. Imagine um escritório: a recepção entende o pedido; o responsável aplica as regras; o arquivo guarda e recupera os registros. Cada parte tem um papel claro.</p>
+        <div class="diagram" role="img" aria-label="Pessoa usa Swagger no navegador; navegador envia pedido à API FastAPI; serviço aplica regras; repositório conversa com SQLite e arquivos locais">
+          <div class="box"><b>Pessoa</b><span>Usa a página interativa no navegador</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>FastAPI</b><span>Recebe pedidos e responde pela API</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>Serviço</b><span>Aplica as regras do negócio</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>Repositório</b><span>Consulta e grava os dados</span></div>
+        </div>
+        <div class="diagram" aria-label="O repositório acessa banco SQLite para informações e pasta local para PDFs">
+          <div class="box"><b>Banco SQLite</b><span>Títulos, tipos, status e histórico de revisão</span></div>
+          <span class="arrow" aria-hidden="true">↔</span>
+          <div class="box"><b>Pasta de uploads</b><span>Arquivos PDF originais enviados</span></div>
+        </div>
+        <h3>O caminho de volta</h3>
+        <p>Depois de executar o pedido, as camadas devolvem o resultado: o repositório fornece os dados, o serviço entrega o resultado da regra e a API o transforma numa resposta HTTP/JSON que o navegador consegue mostrar.</p>
+
+        <h3>Por que separar em camadas?</h3>
+        <div class="stack">
+          <div class="box"><b>API — recepção</b><span>Define os endereços disponíveis, recebe os dados e valida a forma do pedido.</span></div>
+          <div class="down" aria-hidden="true">↓</div>
+          <div class="box"><b>Serviço — regras</b><span>Decide o que o pedido significa. Por exemplo: criar o documento como pendente e impedir uma segunda decisão.</span></div>
+          <div class="down" aria-hidden="true">↓</div>
+          <div class="box"><b>Repositório — arquivo</b><span>Contém as operações que consultam e alteram o banco.</span></div>
+          <div class="down" aria-hidden="true">↓</div>
+          <div class="box"><b>Banco e pasta — armazenamento</b><span>SQLite guarda dados organizados; a pasta guarda os PDFs.</span></div>
+        </div>
+        <p>Essa divisão ajuda a entender, testar e evoluir o sistema sem misturar regras, transporte HTTP e comandos de banco de dados.</p>
+      </section>
+
+      <section id="jornada">
+        <h2>3. A jornada de um documento</h2>
+        <h3>Etapa A — cadastro</h3>
+        <ol class="steps">
+          <li>A pessoa informa um título e um tipo, como contrato ou laudo técnico. Pode também enviar um arquivo PDF.</li>
+          <li>FastAPI recebe o pedido. Pydantic confere se os campos fazem sentido: título obrigatório, tipo permitido e valores dentro dos limites definidos.</li>
+          <li>Se for um PDF, a API verifica a extensão, a assinatura inicial básica do arquivo, se não está vazio e se não excede o limite configurado (10 MiB por padrão). O arquivo é salvo com um nome interno aleatório; o nome original é preservado como informação do documento.</li>
+          <li>O serviço cria o registro sempre com status <code>pending_review</code>. Nenhum dado enviado pelo usuário pode escolher um status inicial diferente.</li>
+          <li>O repositório grava o registro no SQLite. O resultado volta para o navegador, incluindo o identificador do documento.</li>
+        </ol>
+        <h3>Etapa B — consulta e conferência</h3>
+        <p>A pessoa pode listar documentos, filtrar por status, consultar um documento pelo identificador ou baixar o PDF enviado para fazer a conferência. Consultar ou baixar não muda o status.</p>
+        <h3>Etapa C — decisão humana</h3>
+        <p>Depois de verificar o documento, a pessoa envia uma decisão explícita com três informações: aprovado ou rejeitado, nome declarado do revisor e comentário opcional. O sistema atualiza o status e grava o registro da revisão na mesma transação do banco.</p>
+        <div class="diagram" role="img" aria-label="Cadastro cria documento pendente; pessoa analisa; decide aprovar ou rejeitar; status e histórico são guardados">
+          <div class="box"><b>Novo documento</b><span>Pendente de revisão</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>Conferência</b><span>Feita por uma pessoa</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>Decisão explícita</b><span>Aprovar ou rejeitar</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>Registro</b><span>Status e histórico persistidos</span></div>
+        </div>
+        <p>Uma revisão já registrada não pode ser sobrescrita nesta versão. Uma tentativa repetida recebe erro <code>409</code>. Isso protege o registro contra uma segunda decisão acidental.</p>
+        <div class="warning"><strong>Importante sobre a identidade:</strong> o nome do revisor é informado no pedido, mas não é verificado. Esta versão não tem login nem autenticação; portanto, o nome registrado não prova quem tomou a decisão.</div>
+      </section>
+
+      <section id="tecnologias">
+        <h2>4. As tecnologias, em linguagem simples</h2>
+        <table>
+          <thead><tr><th>Tecnologia</th><th>Para que serve neste projeto</th><th>Uma comparação</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Python</strong></td><td>Linguagem usada para escrever as regras e conectar os componentes.</td><td>O idioma em que as instruções do sistema são escritas.</td></tr>
+            <tr><td><strong>FastAPI</strong></td><td>Define os endereços da API, recebe pedidos HTTP e entrega respostas. Também publica a documentação OpenAPI.</td><td>A recepção que encaminha cada pedido ao setor certo.</td></tr>
+            <tr><td><strong>Pydantic v2</strong></td><td>Define formatos e valida os dados de entrada e saída, como título, tipo e decisão. Ajuda a recusar pedidos malformados.</td><td>Um formulário com campos obrigatórios e regras de preenchimento.</td></tr>
+            <tr><td><strong>SQLAlchemy</strong></td><td>Representa documentos e revisões como objetos Python e conversa com o banco através de sessões.</td><td>Um tradutor entre os objetos do programa e as tabelas do banco.</td></tr>
+            <tr><td><strong>SQLite</strong></td><td>Banco de dados em arquivo. Guarda os metadados dos documentos e o histórico de revisão neste MVP.</td><td>Um fichário estruturado que fica no próprio computador.</td></tr>
+            <tr><td><strong>Uvicorn</strong></td><td>Executa a aplicação FastAPI e a deixa disponível em um endereço local, como <code>127.0.0.1:8000</code>.</td><td>O motor que mantém a recepção aberta para atender pedidos.</td></tr>
+            <tr><td><strong>Swagger UI / OpenAPI</strong></td><td>OpenAPI descreve os pedidos e respostas; o Swagger UI mostra essa descrição numa página interativa em <code>/docs</code>.</td><td>Um manual preenchível para experimentar os serviços sem criar uma tela própria.</td></tr>
+            <tr><td><strong>pydantic-settings</strong></td><td>Lê configurações como o endereço do banco, a pasta de arquivos e o limite de upload, inclusive de um arquivo <code>.env</code>.</td><td>Uma folha de ajustes do programa, separada do código.</td></tr>
+            <tr><td><strong>python-multipart</strong></td><td>Permite receber formulários com arquivos enviados, como o PDF de um documento.</td><td>O formato de envelope que permite enviar formulário e anexo juntos.</td></tr>
+            <tr><td><strong>pytest e HTTPX</strong></td><td>Executam testes automatizados que enviam pedidos à aplicação e verificam as respostas e os efeitos.</td><td>Uma equipe de ensaio que repete cenários para conferir o funcionamento.</td></tr>
+          </tbody>
+        </table>
+        <p class="small">As dependências diretas estão declaradas em <code>requirements.txt</code>; as de teste, em <code>requirements-dev.txt</code>. O arquivo de lock registra também versões de dependências transitivas.</p>
+      </section>
+
+      <section id="executar">
+        <h2>5. Como iniciar e experimentar</h2>
+        <p>Com Python 3.11 ou superior instalado, abra um terminal na pasta do projeto. No Windows PowerShell, os comandos são:</p>
+        <pre><code>python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000</code></pre>
+        <p>Abra <code>http://127.0.0.1:8000/docs</code> no navegador. Expanda uma operação, clique em <strong>Try it out</strong>, preencha os campos e clique em <strong>Execute</strong>. O endereço <code>/health</code> verifica se o processo está respondendo.</p>
+        <ol class="steps">
+          <li>Em <code>POST /documents/upload</code>, envie um PDF com título e tipo. A resposta mostra o identificador e o status pendente.</li>
+          <li>Use <code>GET /documents/{id}/file</code> para baixar o arquivo e conferi-lo manualmente.</li>
+          <li>Em <code>POST /documents/{id}/review</code>, envie <code>approved: true</code> ou <code>approved: false</code>, além do nome declarado do revisor.</li>
+          <li>Consulte <code>GET /documents/{id}</code> para ver o status e <code>GET /documents/{id}/reviews</code> para ver o histórico.</li>
+          <li>Encerre e reinicie o servidor: o banco e os arquivos locais permanecem no disco.</li>
+        </ol>
+        <p>Também é possível cadastrar apenas metadados, sem PDF, usando <code>POST /documents</code>. Nesse caso não há arquivo para baixar.</p>
+        <div class="note"><strong>Onde ficam os dados?</strong> Por padrão, o banco fica em <code>data/energia.db</code> e os PDFs em <code>data/uploads/</code>, dentro do projeto. Para levar uma cópia, é preciso considerar o banco e a pasta de uploads juntos.</div>
+        <h3>Como os testes ajudam?</h3>
+        <p>Os testes criam banco e pastas temporários separados para não misturar os exemplos com os dados locais. Eles verificam, entre outros casos, que a leitura não aprova automaticamente, que uma decisão não pode ser sobrescrita e que cadastro, arquivo e revisão permanecem após reiniciar a aplicação.</p>
+        <pre><code>python -m pip install -r requirements-dev.txt
+python -m pytest</code></pre>
+      </section>
+
+      <section id="limites">
+        <h2>6. O que esta fase ainda não faz</h2>
+        <ul>
+          <li>Não usa IA, OCR, extração de texto ou análise regulatória.</li>
+          <li>Não tem contas de usuário, login, autenticação ou permissões por função. O uso é local e não deve ser exposto à rede como se estivesse pronto para produção.</li>
+          <li>A checagem de PDF é básica: a assinatura inicial e a extensão ajudam a rejeitar alguns arquivos inadequados, mas não verificam toda a estrutura nem detectam malware.</li>
+          <li>Os dados estão num SQLite local e os arquivos ficam numa pasta. Não há migrações automáticas de banco, backup automatizado ou armazenamento remoto.</li>
+          <li>O histórico guarda a decisão registrada; não permite reabertura ou versionamento de uma decisão já tomada.</li>
+        </ul>
+        <p>O cronograma do projeto descreve possíveis etapas posteriores, como autenticação, banco PostgreSQL, leitura de PDF, recursos de IA, busca documental e observabilidade. São planos futuros, não funcionalidades desta primeira fase.</p>
+        <div class="warning"><strong>Resumo de segurança:</strong> use este MVP para demonstração e desenvolvimento local. Não coloque documentos sensíveis nele nem publique o serviço na rede sem implementar e revisar controles de segurança apropriados.</div>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <p>Guia da Fase 1 do EnergIA Document Review Hub. O conteúdo descreve a implementação local atual; para os comandos e detalhes operacionais, consulte também o README do projeto.</p>
+  </footer>
+</body>
+</html>

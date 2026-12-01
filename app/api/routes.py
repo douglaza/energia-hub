@@ -1,0 +1,89 @@
+from pathlib import Path
+from uuid import uuid4
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse
+from app.api.dependencies import get_document_service
+from app.domain.schemas import DocumentCreate, DocumentResponse, DocumentStatus, DocumentType, HumanReview, ReviewResponse
+from app.services.document_service import DocumentService
+
+router = APIRouter(prefix="/documents", tags=["Documentos"])
+
+
+@router.post("", response_model=DocumentResponse, status_code=201)
+def create_document(payload: DocumentCreate, service: DocumentService = Depends(get_document_service)):
+    return service.create(payload)
+
+
+@router.post("/upload", response_model=DocumentResponse, status_code=201)
+async def upload_document(
+    request: Request,
+    title: str = Form(min_length=1, max_length=200),
+    document_type: DocumentType = Form(),
+    file: UploadFile = File(),
+    service: DocumentService = Depends(get_document_service),
+):
+    title = title.strip()
+    if not title:
+        raise HTTPException(status_code=422, detail="O título é obrigatório.")
+    filename = Path((file.filename or "").replace("\\", "/")).name
+    if not filename.lower().endswith(".pdf") or len(filename) > 255:
+        raise HTTPException(status_code=415, detail="Envie um arquivo PDF com nome de até 255 caracteres.")
+    storage_name = f"{uuid4().hex}.pdf"
+    destination = request.app.state.settings.upload_dir / storage_name
+    total = 0
+    try:
+        with destination.open("xb") as output:
+            first_chunk = True
+            while chunk := await file.read(64 * 1024):
+                if first_chunk and not chunk.startswith(b"%PDF-"):
+                    raise HTTPException(status_code=415, detail="O conteúdo não possui assinatura PDF.")
+                first_chunk = False
+                total += len(chunk)
+                if total > request.app.state.settings.max_upload_bytes:
+                    raise HTTPException(status_code=413, detail="Arquivo excede o limite configurado.")
+                output.write(chunk)
+            if total == 0:
+                raise HTTPException(status_code=422, detail="Arquivo vazio.")
+        return service.create(DocumentCreate(title=title, document_type=document_type), filename, storage_name)
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+    finally:
+        await file.close()
+
+
+@router.get("", response_model=list[DocumentResponse])
+def list_documents(
+    status: DocumentStatus | None = None,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
+    service: DocumentService = Depends(get_document_service),
+):
+    return service.repository.list(status.value if status is not None else None, offset, limit)
+
+
+@router.get("/{document_id}", response_model=DocumentResponse)
+def get_document(document_id: int, service: DocumentService = Depends(get_document_service)):
+    return service.get(document_id)
+
+
+@router.get("/{document_id}/file", response_class=FileResponse)
+def download_document(document_id: int, request: Request, service: DocumentService = Depends(get_document_service)):
+    document = service.get(document_id)
+    if document.storage_name is None:
+        raise HTTPException(status_code=404, detail="Documento cadastrado sem arquivo.")
+    path = request.app.state.settings.upload_dir / document.storage_name
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Arquivo não encontrado no armazenamento.")
+    return FileResponse(path, media_type="application/pdf", filename=document.original_filename)
+
+
+@router.post("/{document_id}/review", response_model=DocumentResponse)
+def review_document(document_id: int, payload: HumanReview, service: DocumentService = Depends(get_document_service)):
+    return service.review(document_id, payload)
+
+
+@router.get("/{document_id}/reviews", response_model=list[ReviewResponse])
+def review_history(document_id: int, service: DocumentService = Depends(get_document_service)):
+    service.get(document_id)
+    return service.repository.reviews(document_id)
