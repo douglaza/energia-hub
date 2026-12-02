@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Tutorial didático da Fase 2: PostgreSQL, Alembic e Docker Compose no EnergIA Document Review Hub.">
+  <title>Fase 2 - PostgreSQL, Alembic e Docker | EnergIA Document Review Hub</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #19332f;
+      --muted: #526761;
+      --paper: #f5f8f5;
+      --card: #fff;
+      --green: #176b52;
+      --green-light: #e5f3ed;
+      --blue: #e9f1fb;
+      --orange: #fff2df;
+      --line: #d7e2dc;
+      --shadow: 0 12px 32px rgb(25 51 47 / 7%);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 16px/1.7 "Segoe UI", Arial, sans-serif;
+    }
+    a { color: var(--green); }
+    .hero {
+      padding: 4rem max(1.25rem, calc((100% - 1040px) / 2));
+      background: linear-gradient(135deg, #123f35, #176b52 65%, #36876a);
+      color: #fff;
+    }
+    .hero .eyebrow {
+      margin: 0 0 .7rem;
+      color: #c7eadb;
+      font-size: .85rem;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+    h1 { max-width: 800px; margin: 0; font-size: clamp(2.2rem, 6vw, 4rem); line-height: 1.08; }
+    .hero p { max-width: 740px; margin: 1.2rem 0 0; color: #e4f2eb; font-size: 1.15rem; }
+    .layout {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 760px);
+      gap: 2rem;
+      max-width: 1040px;
+      margin: 2rem auto 5rem;
+      padding: 0 1.25rem;
+    }
+    nav {
+      position: sticky;
+      top: 1rem;
+      align-self: start;
+      padding: 1rem;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--card);
+    }
+    nav strong { display: block; margin: 0 0 .5rem; }
+    nav a {
+      display: block;
+      padding: .3rem 0;
+      color: var(--muted);
+      font-size: .92rem;
+      text-decoration: none;
+    }
+    nav a:hover, nav a:focus { color: var(--green); text-decoration: underline; }
+    main { min-width: 0; }
+    section, .intro-card {
+      margin-bottom: 1.25rem;
+      padding: clamp(1.2rem, 3vw, 2rem);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: var(--card);
+      box-shadow: var(--shadow);
+    }
+    h2 { margin: 0 0 .85rem; font-size: 1.65rem; line-height: 1.25; }
+    h3 { margin: 1.5rem 0 .45rem; font-size: 1.15rem; }
+    p { margin: .65rem 0; }
+    .lead { color: var(--muted); font-size: 1.08rem; }
+    .small { color: var(--muted); font-size: .92rem; }
+    .note, .warning, .analogy { margin: 1rem 0; padding: 1rem 1.1rem; border-radius: 12px; }
+    .note { border-left: 4px solid var(--green); background: var(--green-light); }
+    .warning { border-left: 4px solid #d9902f; background: var(--orange); }
+    .analogy { border: 1px solid #c9d9ed; background: var(--blue); }
+    .diagram {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: .55rem;
+      margin: 1.4rem 0;
+    }
+    .box {
+      flex: 1;
+      min-width: 0;
+      padding: .9rem .65rem;
+      border: 1px solid #b9d6c9;
+      border-radius: 12px;
+      background: #f3faf6;
+      text-align: center;
+    }
+    .box b { display: block; color: var(--green); }
+    .box span { display: block; margin-top: .25rem; color: var(--muted); font-size: .85rem; }
+    .arrow { align-self: center; color: var(--green); font-size: 1.4rem; font-weight: 700; }
+    .stack { display: grid; gap: .55rem; margin: 1.25rem 0; }
+    .stack .box { text-align: left; }
+    .stack .down { color: var(--green); text-align: center; font-weight: 700; }
+    .steps { padding-left: 1.3rem; }
+    .steps li { padding-left: .35rem; margin: .6rem 0; }
+    code, pre { font-family: Consolas, "Courier New", monospace; }
+    code {
+      padding: .12rem .32rem;
+      border-radius: 5px;
+      background: #eef2ef;
+      font-size: .92em;
+      overflow-wrap: anywhere;
+    }
+    pre {
+      overflow-x: auto;
+      padding: 1rem;
+      border-radius: 12px;
+      background: #18332f;
+      color: #eef8f1;
+      font-size: .9rem;
+      line-height: 1.55;
+    }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .94rem; }
+    th, td { padding: .7rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: var(--green); }
+    footer {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 0 1.25rem 2rem;
+      color: var(--muted);
+      font-size: .9rem;
+    }
+    @media (max-width: 760px) {
+      .layout { grid-template-columns: 1fr; }
+      nav { position: static; }
+      nav a { display: inline-block; margin-right: .8rem; }
+      .diagram { flex-direction: column; }
+      .arrow { transform: rotate(90deg); line-height: 1; }
+    }
+    @media print {
+      body { background: #fff; }
+      .hero { padding: 2rem; print-color-adjust: exact; }
+      .layout { display: block; margin: 1rem auto; }
+      nav { display: none; }
+      section, .intro-card { break-inside: avoid; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <p class="eyebrow">EnergIA Document Review Hub · Guia para iniciantes</p>
+    <h1>Fase 2 - PostgreSQL, Alembic e Docker</h1>
+    <p>Como o MVP evolui de um banco em arquivo para PostgreSQL, controla mudanças de schema com migrações e inicia API e banco em containers.</p>
+  </header>
+
+  <div class="layout">
+    <nav aria-label="Índice do tutorial">
+      <strong>Neste tutorial</strong>
+      <a href="#objetivo">O que mudou</a>
+      <a href="#arquitetura">Arquitetura</a>
+      <a href="#postgres">PostgreSQL</a>
+      <a href="#alembic">Alembic</a>
+      <a href="#docker">Docker Compose</a>
+      <a href="#executar">Como executar</a>
+      <a href="#repositorio">Repositório</a>
+      <a href="#testes">Testes e limites</a>
+    </nav>
+
+    <main>
+      <div class="intro-card">
+        <p class="lead"><strong>Em uma frase:</strong> PostgreSQL guarda os dados, Alembic registra como o schema evolui, e Docker Compose conecta os containers da API e do banco.</p>
+        <p>Esta fase melhora a persistência e a repetibilidade da execução. Ela não adiciona autenticação nem análise por IA; a decisão de aprovar ou rejeitar continua sendo humana.</p>
+      </div>
+
+      <section id="objetivo">
+        <h2>1. O que mudou desde o MVP?</h2>
+        <p>Na Fase 1, SQLite guardava os registros em um arquivo local. Agora a aplicação usa PostgreSQL, um servidor de banco de dados separado da API. Isso prepara o projeto para conexões concorrentes e para evoluir o schema por migrações explícitas.</p>
+        <div class="analogy">
+          <strong>Uma comparação cotidiana</strong>
+          <p>SQLite é como um fichário guardado junto com o programa. PostgreSQL se parece mais com um arquivo central atendido por um servidor: a API pede registros ao banco pela rede interna do Docker.</p>
+        </div>
+        <div class="note"><strong>O que não mudou:</strong> todo documento continua começando como <code>pending_review</code>. Só uma pessoa pode aprovar ou rejeitar; a atualização do status e o histórico são gravados na mesma transação.</div>
+      </section>
+
+      <section id="arquitetura">
+        <h2>2. Como as partes se conectam?</h2>
+        <div class="diagram" role="img" aria-label="Navegador usa a API; a API conecta ao PostgreSQL e ao volume de arquivos">
+          <div class="box"><b>Navegador</b><span>Swagger em /docs</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>API FastAPI</b><span>Container api</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>PostgreSQL</b><span>Container postgres</span></div>
+        </div>
+        <div class="diagram" role="img" aria-label="Container da API grava arquivos PDF em volume persistente separado">
+          <div class="box"><b>API</b><span>Metadados e decisões</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>Volume de uploads</b><span>Arquivos PDF persistentes</span></div>
+        </div>
+        <p>O navegador acessa a API pela porta local <code>8000</code>. Dentro da rede Compose, o container da API encontra o banco pelo nome do serviço <code>postgres</code>. Um programa Python rodando diretamente no computador usa <code>localhost</code>, porque nesse caso não está dentro da rede Docker.</p>
+        <div class="stack">
+          <div class="box"><b>FastAPI</b><span>Valida pedidos HTTP e expõe OpenAPI/Swagger.</span></div>
+          <div class="down" aria-hidden="true">↓</div>
+          <div class="box"><b>Serviço e Repository Pattern</b><span>Aplicam regras e isolam consultas SQL da API.</span></div>
+          <div class="down" aria-hidden="true">↓</div>
+          <div class="box"><b>SQLAlchemy + psycopg</b><span>Conectam o código Python ao PostgreSQL.</span></div>
+          <div class="down" aria-hidden="true">↓</div>
+          <div class="box"><b>PostgreSQL e volumes</b><span>Persistem registros e PDFs entre reinicializações.</span></div>
+        </div>
+      </section>
+
+      <section id="postgres">
+        <h2>3. PostgreSQL e configuração</h2>
+        <p>O PostgreSQL é executado como serviço próprio. O driver <code>psycopg</code> permite ao SQLAlchemy conversar com ele. O endereço de conexão é configurado por <code>DATABASE_URL</code>, sem embutir configuração de ambiente no código-fonte.</p>
+        <table>
+          <thead><tr><th>Onde a API roda</th><th>Endereço do banco</th><th>Motivo</th></tr></thead>
+          <tbody>
+            <tr><td>Dentro do Compose</td><td><code>postgres:5432</code></td><td><code>postgres</code> é o nome do serviço e resolve na rede Docker.</td></tr>
+            <tr><td>Diretamente no computador</td><td><code>localhost:5432</code></td><td>A porta do banco é publicada apenas no loopback local.</td></tr>
+          </tbody>
+        </table>
+        <p>O arquivo <code>.env.example</code> mostra as variáveis esperadas. Copie-o para <code>.env</code> antes de executar. Os valores de exemplo são apenas para desenvolvimento local; não use essas credenciais em uma implantação compartilhada.</p>
+        <p>O volume <code>postgres_data</code> guarda os dados do banco. O volume <code>uploaded_documents</code> guarda PDFs. Remover containers não apaga os volumes; já <code>docker compose down -v</code> remove também os dados persistidos.</p>
+      </section>
+
+      <section id="alembic">
+        <h2>4. Alembic: mudanças de schema com histórico</h2>
+        <p>Um modelo SQLAlchemy descreve como o código espera que uma tabela seja. Uma migração descreve a mudança necessária no banco para chegar a esse formato. Alembic guarda essas mudanças em arquivos versionados, que podem ser revisados e aplicados em sequência.</p>
+        <div class="analogy">
+          <strong>Uma comparação cotidiana</strong>
+          <p>O modelo é a planta atual do prédio; cada migração é uma instrução registrada de obra, como criar uma sala ou acrescentar uma coluna. <code>create_all</code> só cria tabelas ausentes e não substitui esse histórico de alterações.</p>
+        </div>
+        <p>A migração inicial cria as tabelas de documentos e revisões, incluindo chaves, restrições e índice. A API não cria o schema ao iniciar: no Compose, o comando do container aplica <code>alembic upgrade head</code> antes de executar Uvicorn.</p>
+        <pre><code># Ver a revisão aplicada no banco configurado
+python -m alembic current
+
+# Aplicar todas as migrações pendentes
+python -m alembic upgrade head
+
+# Criar uma nova migração candidata a partir das mudanças nos modelos
+python -m alembic revision --autogenerate -m "describe schema change"</code></pre>
+        <p class="warning"><strong>Importante:</strong> revise uma migração gerada automaticamente antes de aplicá-la. O modelo e o banco precisam permanecer alinhados. Em desenvolvimento local com Python no host, você executa <code>alembic upgrade head</code> manualmente antes do Uvicorn.</p>
+      </section>
+
+      <section id="docker">
+        <h2>5. Docker e Docker Compose</h2>
+        <p>Uma imagem é o pacote com o código e suas dependências. Um container é uma instância em execução dessa imagem. O Docker Compose descreve os serviços e como conectá-los.</p>
+        <table>
+          <thead><tr><th>Parte</th><th>Responsabilidade</th></tr></thead>
+          <tbody>
+            <tr><td><code>Dockerfile</code></td><td>Instala dependências e empacota a API, Alembic e migrações.</td></tr>
+            <tr><td><code>docker-compose.yml</code> — <code>postgres</code></td><td>Inicia PostgreSQL, espera o healthcheck e mantém os dados em volume.</td></tr>
+            <tr><td><code>docker-compose.yml</code> — <code>api</code></td><td>Espera o banco ficar saudável, aplica migrações e inicia Uvicorn.</td></tr>
+            <tr><td>Volume de uploads</td><td>Mantém PDFs fora da camada descartável do container.</td></tr>
+          </tbody>
+        </table>
+        <p>As portas <code>8000</code> e <code>5432</code> são publicadas em <code>127.0.0.1</code>, para uso local. O healthcheck evita iniciar a API antes de o PostgreSQL aceitar conexões.</p>
+      </section>
+
+      <section id="executar">
+        <h2>6. Como executar a aplicação</h2>
+        <h3>Opção recomendada: API e banco pelo Compose</h3>
+        <p>Na raiz do projeto, crie sua configuração local e suba ambos os serviços:</p>
+        <pre><code>cp .env.example .env
+docker compose up --build -d
+docker compose ps</code></pre>
+        <p>O container da API executa as migrações e inicia Uvicorn. Não rode outro <code>uvicorn</code> no computador ao mesmo tempo: o Compose já está atendendo na porta 8000.</p>
+        <p>Abra <code>http://127.0.0.1:8000/docs</code>. Para acompanhar os logs da API use:</p>
+        <pre><code>docker compose logs -f api</code></pre>
+        <p>Para parar os serviços e manter os dados, use <code>docker compose down</code>, sem a opção <code>-v</code>.</p>
+
+        <h3>Opção alternativa: Uvicorn no host e PostgreSQL no Docker</h3>
+        <p>Esse modo é útil para editar o Python no computador e usar <code>--reload</code>. Inicie só o banco no Compose; o <code>.env</code> fornece o endereço de host <code>localhost</code>:</p>
+        <pre><code>cp .env.example .env
+docker compose up -d postgres
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m alembic upgrade head
+python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000</code></pre>
+        <p>No Windows PowerShell, ative o ambiente com <code>.venv\Scripts\Activate.ps1</code>. Como Uvicorn agora roda no host, não inicie também o serviço <code>api</code> do Compose. Aplique migrações sempre antes de iniciar a aplicação.</p>
+        <div class="warning"><strong>Não misture os endereços:</strong> <code>postgres</code> funciona entre containers; <code>localhost</code> funciona para a aplicação no host. Use o endereço correspondente ao local onde o processo Python está rodando.</div>
+      </section>
+
+      <section id="repositorio">
+        <h2>7. O Repository Pattern no PostgreSQL</h2>
+        <p>As rotas cuidam do contrato HTTP, os serviços aplicam decisões de negócio e <code>DocumentRepository</code> concentra operações de persistência. A aplicação usa SQLAlchemy, não comandos PostgreSQL específicos espalhados pelas rotas.</p>
+        <p>Ao registrar uma revisão, o repositório atualiza apenas um documento ainda pendente e usa o resultado do <code>UPDATE ... RETURNING</code> para saber se a transição ocorreu. A inserção do histórico e a atualização do status são confirmadas na mesma transação. Se duas decisões concorrem, somente uma pode vencer; a outra recebe conflito.</p>
+        <div class="note"><strong>Invariante:</strong> PostgreSQL melhora a persistência, mas não muda a regra humana. Nenhum processamento ou ferramenta pode aprovar um documento automaticamente.</div>
+      </section>
+
+      <section id="testes">
+        <h2>8. Testes e limites desta fase</h2>
+        <p>Os testes usam um banco PostgreSQL separado chamado <code>energia_test</code>, criado na inicialização do serviço. Eles aplicam as migrações e limpam as tabelas de teste entre casos. Nunca configure <code>TEST_DATABASE_URL</code> para apontar ao banco com seus dados de desenvolvimento.</p>
+        <pre><code>docker compose up -d postgres
+python -m pip install -r requirements-dev.txt
+python -m pytest</code></pre>
+        <p>PostgreSQL, Alembic e Docker dão uma base mais próxima de um ambiente corporativo, mas não tornam o MVP pronto para produção. A aplicação ainda não tem login, autorização por perfil, backup automatizado ou alta disponibilidade. Use documentos de teste e não exponha o serviço à rede.</p>
+        <p>Veja também o <a href="../../README.md">README para comandos atualizados</a> e o <a href="../../CRONOGRAMA.md">roadmap das próximas fases</a>.</p>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <p>Guia da Fase 2 do EnergIA Document Review Hub. Para a primeira versão local, consulte também o <a href="01-tutorial-mvp-local.html">tutorial da Fase 1</a>.</p>
+  </footer>
+</body>
+</html>

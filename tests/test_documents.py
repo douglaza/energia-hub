@@ -1,11 +1,17 @@
 from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fastapi.testclient import TestClient
+from app.core.database import build_database
 from main import create_app
 
 
 def decision(approved=True):
     return {'approved': approved, 'reviewer': 'Analista local', 'comments': 'Conferência manual concluída.'}
+
+
+def test_sqlite_database_urls_are_rejected():
+    with pytest.raises(ValueError, match="Only PostgreSQL"):
+        build_database("sqlite:///:memory:")
 
 
 def test_created_document_requires_human_review(document):

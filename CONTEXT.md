@@ -8,7 +8,7 @@ Não há processamento por IA, OCR, extração de conteúdo, análise regulatór
 
 ## Componentes e responsabilidades
 
-- `main.py`: fábrica da aplicação FastAPI, endpoint de saúde e ciclo de vida. No início da aplicação, cria o diretório de uploads, configura engine e fábrica de sessões, e cria tabelas. No encerramento, libera a engine. Importar o módulo define a aplicação, mas não cria diretórios nem banco.
+- `main.py`: fábrica da aplicação FastAPI, endpoint de saúde e ciclo de vida. No início da aplicação, cria o diretório de uploads e configura engine e fábrica de sessões; a criação/evolução do schema é responsabilidade das migrações Alembic. No encerramento, libera a engine. Importar o módulo define a aplicação, mas não cria diretórios nem conecta ao banco.
 - `app/api/routes.py`: endpoints HTTP, parâmetros e validação de uploads. Não deve conter decisões de negócio nem SQL.
 - `app/api/dependencies.py`: injeta uma sessão SQLAlchemy por requisição e monta o serviço com seu repositório.
 - `app/domain/schemas.py`: schemas Pydantic v2, enums, validação e formatos de entrada/saída.
@@ -16,9 +16,10 @@ Não há processamento por IA, OCR, extração de conteúdo, análise regulatór
 - `app/services/document_service.py`: regras de negócio, como criar documentos pendentes, localizar documentos e rejeitar revisão repetida.
 - `app/repositories/document_repository.py`: operações SQL para cadastro, consulta, listagem e gravação atômica do status e do histórico de revisão.
 - `app/core/config.py`: configurações via `pydantic-settings` e `.env`.
-- `app/core/database.py`: configuração da engine e sessões SQLAlchemy; habilita chaves estrangeiras do SQLite.
-- `data/energia.db`: banco SQLite padrão; `data/uploads/`: PDFs enviados com nomes internos gerados.
-- `tests/`: testes pytest com base de dados e arquivos temporários isolados.
+- `app/core/database.py`: configuração da engine PostgreSQL/psycopg e sessões SQLAlchemy.
+- `migrations/`: histórico versionado de schema com Alembic.
+- PostgreSQL: banco principal em Docker Compose; `data/uploads/`: PDFs enviados com nomes internos gerados (volume no Compose).
+- `tests/`: testes pytest com banco PostgreSQL dedicado e diretórios temporários para uploads.
 
 Fluxo de dependências:
 
@@ -34,7 +35,7 @@ Serviço (regras de negócio)
         v
 Repositório (SQLAlchemy / consultas SQL)
         |
-        +----> SQLite (metadados e revisões)
+        +----> PostgreSQL (metadados e revisões)
         |
         +----> diretório local (PDFs)
 ```
@@ -47,43 +48,41 @@ Repositório (SQLAlchemy / consultas SQL)
 4. `POST /documents/{id}/review` recebe booleano estrito, nome declarado do revisor e comentário opcional. O serviço aplica as regras; o repositório atualiza apenas um documento ainda pendente e insere o registro de revisão na mesma transação. Uma revisão concorrente ou repetida não pode sobrescrever a decisão existente.
 5. Os status válidos são `pending_review`, `approved` e `rejected`. A decisão atual é final; reabertura/versionamento não fazem parte do MVP.
 6. O histórico e o status ficam no mesmo banco/transação. O PDF fica no sistema de arquivos: não existe transação única entre banco e disco. Em interrupções abruptas, pode ser necessário inspecionar armazenamento e banco.
-7. SQLite e arquivos locais persistem entre reinicializações. Um backup deve incluir banco e diretório de uploads juntos.
+7. PostgreSQL e arquivos persistem em volumes Docker entre reinicializações. Um backup deve incluir o banco e o volume de uploads juntos.
 
 ## Ferramentas e execução
 
 - Python 3.11+.
 - FastAPI para a API HTTP e OpenAPI; `/docs` expõe o Swagger UI e `/redoc` a documentação alternativa.
 - Pydantic v2 para validação de schemas.
-- SQLAlchemy para ORM, engine, sessões e persistência; SQLite como banco padrão.
+- SQLAlchemy para ORM, engine, sessões e persistência; PostgreSQL com psycopg.
+- Alembic para migrações do schema; Docker Compose para API e banco.
 - Uvicorn para servir a aplicação local.
 - `pydantic-settings` para configuração, incluindo `.env`; `python-multipart` para upload multipart.
 - pytest e HTTPX para testes da API.
 
-Execução local típica:
+Execução recomendada pelo Docker Compose:
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000
+```bash
+cp .env.example .env
+docker compose up --build -d
 ```
 
-Abra `http://127.0.0.1:8000/docs` para operar a API. Configurações padrão estão em `.env.example`; se um arquivo `.env` for usado, caminhos relativos partem da pasta de execução. Para testar:
+O container da API aplica `alembic upgrade head` e inicia Uvicorn. Abra `http://127.0.0.1:8000/docs`. Para acompanhar o startup, use `docker compose logs -f api`; para parar sem apagar os dados, use `docker compose down` (sem `-v`).
 
-```powershell
-python -m pip install -r requirements-dev.txt
-python -m pytest
-```
+Para executar Uvicorn no host durante o desenvolvimento, suba apenas o banco com `docker compose up -d postgres`, instale `requirements.txt`, execute `python -m alembic upgrade head` e depois `python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000`. O `.env` usa `localhost` para essa conexão; no Compose, a API usa o hostname de serviço `postgres`. Não inicie simultaneamente o serviço `api` do Compose, pois ambos tentariam ocupar a porta 8000.
+
+Para executar os testes, configure `.env`, suba o PostgreSQL e rode `python -m pip install -r requirements-dev.txt` e `python -m pytest`; `TEST_DATABASE_URL` deve apontar ao banco dedicado `energia_test`.
 
 ## Regras para mudanças futuras
 
 - Manter validação HTTP nos schemas Pydantic/rotas, decisões nos serviços e SQL nos repositórios.
 - Todos os documentos devem nascer como `pending_review`; nunca adicionar aprovação automática.
 - Registrar mudança de decisão e seu histórico de forma atômica. Preservar a proteção contra decisões repetidas/concorrentes.
-- Configurar recursos durante o startup da aplicação e injetar sessões por requisição. Imports não devem criar banco, diretórios ou dados.
+- Configurar recursos durante o startup da aplicação e injetar sessões por requisição. Imports não devem conectar/criar banco ou diretórios.
 - Manter explícitos os erros de domínio/HTTP; não substituir erros por respostas de sucesso ou defaults silenciosos.
-- Criar testes focados para novos comportamentos e executar os testes existentes relacionados.
-- Mudanças futuras de schema requerem migrações: `create_all` cria tabelas ausentes, mas não migra tabelas existentes.
+- Criar testes focados para novos comportamentos e executar os testes existentes relacionados; manter testes de persistência no PostgreSQL.
+- Toda mudança de schema deve incluir uma migração Alembic revisável. A API não deve criar schema via `create_all`.
 
 ## Endpoints atuais
 

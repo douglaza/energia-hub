@@ -1,12 +1,45 @@
+import os
+
 import pytest
+
+from alembic import command
+from alembic.config import Config
+from dotenv import load_dotenv
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+
 from app.core.config import Settings
 from main import create_app
 
+load_dotenv()
+
+
+@pytest.fixture(scope="session")
+def test_database_url():
+    database_url = os.getenv("TEST_DATABASE_URL")
+    if not database_url:
+        pytest.fail("Set TEST_DATABASE_URL to a dedicated PostgreSQL test database.")
+    if make_url(database_url).get_backend_name() != "postgresql":
+        pytest.fail("TEST_DATABASE_URL must point to PostgreSQL.")
+    config = Config("alembic.ini")
+    config.attributes["database_url"] = database_url
+    command.upgrade(config, "head")
+    return database_url
+
+
+@pytest.fixture(autouse=True)
+def clean_test_database(test_database_url):
+    engine = create_engine(test_database_url)
+    with engine.begin() as connection:
+        connection.execute(text("TRUNCATE TABLE reviews, documents RESTART IDENTITY CASCADE"))
+    yield
+    engine.dispose()
+
 
 @pytest.fixture
-def settings(tmp_path):
-    return Settings(database_url=f"sqlite:///{tmp_path / 'test.db'}", upload_dir=tmp_path / "uploads", max_upload_bytes=1024)
+def settings(tmp_path, test_database_url):
+    return Settings(database_url=test_database_url, upload_dir=tmp_path / "uploads", max_upload_bytes=1024)
 
 
 @pytest.fixture

@@ -1,62 +1,168 @@
-# Cronograma — EnergIA Document Review Hub
+# Roadmap — EnergIA Document Review Hub
 
-Estimativa para uma pessoa, com dedicação diária de aproximadamente 4–6 horas. São **dias úteis de desenvolvimento**, não datas ou promessas. Total indicativo: **21–32 dias** (cerca de 4–7 semanas). Integrações, aprendizado e provisionamento podem ampliar os prazos.
+Este roadmap prioriza fundamentos de engenharia antes de IA: persistência, segurança, governança e workflow. As estimativas mantidas são referências anteriores em dias úteis de desenvolvimento para uma pessoa, não datas ou compromissos. Fases sem estimativa equivalente não recebem prazo inventado; o total deve ser recalculado quando o escopo for detalhado.
 
-## Fase 1 — MVP local: 2–3 dias
+## Fase 1 — MVP local (concluída): 2–3 dias
 
-**Entregue neste pacote:** FastAPI, Pydantic v2, separação em camadas, SQLite, cadastro/lista/consulta, upload e download de PDF, aprovação/rejeição humana, histórico e testes.
+**Objetivo:** disponibilizar o fluxo básico de cadastro e revisão humana de documentos.
 
-Aceite: enviar PDF → conferir manualmente → decidir → consultar histórico → reiniciar e confirmar persistência. Todo novo documento começa pendente. Não existe endpoint de análise automática.
+**Entregue:** API FastAPI com validação Pydantic, cadastro/listagem/consulta, upload e download de PDF, aprovação ou rejeição explícita e histórico de revisão.
 
-## Fase 2 — Persistência e segurança: 3–4 dias
+**Aceite:** enviar PDF, conferir manualmente, registrar uma decisão humana, consultar o histórico e confirmar persistência após reiniciar. Todo documento nasce pendente; não há aprovação automática.
 
-Migrar para PostgreSQL com Alembic; criar backups e estratégia de armazenamento; integrar OAuth2/OIDC com um provedor de identidade e implementar RBAC para Admin, Analista e Supervisor. Identidade do revisor passa a vir da sessão, nunca do corpo da requisição. Definir permissões e política de reabertura/versionamento antes de codificar.
+## Fase 2 — Persistência Corporativa + Docker (concluída): 3–4 dias
 
-Aceite: migrações reproduzíveis, restauração de backup verificada, acessos negados testados, auditoria com identidade verificada. **Nenhuma fase de IA começa antes desse aceite.**
+**Objetivo:** substituir a persistência SQLite do MVP por PostgreSQL e estabelecer uma base reproduzível para evoluir o schema.
 
-## Fase 3 — Preparação documental: 2–3 dias
+**Implementado:**
 
-Leitura de PDF com biblioteca consolidada, OCR quando necessário, extração de texto e divisão em trechos. Definir limites, validação mais completa de PDFs, proteção contra arquivos maliciosos, consentimento e retenção.
+- PostgreSQL com psycopg como banco exclusivo.
+- Alembic com migração inicial e evolução versionada do schema.
+- Docker Compose com os serviços `api` e `postgres`, healthcheck e volumes persistentes.
+- API executando `alembic upgrade head` antes de iniciar.
+- Repository Pattern validado com PostgreSQL; testes de integração também usam um banco PostgreSQL dedicado.
 
-Aceite: PDFs textuais e digitalizados com origem e página preservadas; falhas legíveis e processamento repetido sem duplicação. Trabalhar com dados públicos ou sintéticos primeiro.
+**Demonstra:** PostgreSQL, Alembic, Docker, persistência corporativa e evolução de schema.
 
-## Fase 4 — Extração por IA e HITL ampliado: 3–4 dias
+**Aceite:** migração reproduzível em banco vazio; API e banco sobem pelo Compose; consultas, uploads e decisões concorrentes funcionam em PostgreSQL.
 
-Integrar um provedor de LLM configurável, saídas estruturadas validadas por Pydantic e análise versionada. Extrair campos e riscos como sugestões, sem alterar a decisão humana. Registrar falhas e preservar entradas; não apresentar confiança inventada.
+## Fase 3 — Segurança e Governança: 3–4 dias (estimativa anterior)
 
-Aceite: análise validada e vinculada ao documento; status continua pendente até decisão humana; respostas inválidas, recusas e falhas do provedor são testadas.
+**Objetivo:** proteger os endpoints e tornar a identidade, autorização e trilha de auditoria verificáveis antes de adicionar IA.
 
-## Fase 5 — RAG clássico: 3–4 dias
+**Implementar:**
 
-Criar base de normas/procedimentos autorizados, chunking, embeddings e pgvector. Guardar provedor/modelo/dimensão/versionamento dos vetores; recuperar evidências por similaridade e citar fonte/página. Definir política de atualização da base.
+- JWT e endpoints `/login` e `/refresh`.
+- OAuth2 Password Flow do FastAPI para a primeira versão; posteriormente, integração com Azure AD ou Keycloak.
+- RBAC com perfis `Admin`, `Supervisor` e `Analista`.
+- Tabela `audit_logs` para eventos como `document_uploaded`, `analysis_requested`, `review_approved` e `review_rejected`.
+- Registrar a decisão humana e seu evento de auditoria atomicamente; não confiar em identidade declarada no corpo da requisição.
 
-Aceite: perguntas avaliadas em um conjunto fixo; evidências rastreáveis; o sistema declara quando não encontra base suficiente. Nenhuma consulta regulatória é tratada como parecer oficial.
+**Demonstra:** OAuth2, JWT, RBAC, segurança, governança e auditoria.
 
-## Fase 6 — Tool calling: 2–3 dias
+**Aceite:** identidade do revisor derivada da sessão autenticada; permissões por perfil testadas; eventos de auditoria consultáveis e sem conteúdo sensível desnecessário.
 
-Adicionar consultas restritas, como contratos por vencimento; validar argumentos, aplicar permissões do usuário e registrar chamadas. Não permitir SQL arbitrário ou aprovações por ferramenta.
+## Fase 4 — Workflow Corporativo (State Machine)
 
-Aceite: consulta estruturada recupera resultados reais; ferramentas não acessam documentos sem permissão e não tomam decisões humanas.
+**Objetivo:** explicitar estados e transições válidas do processamento e da revisão.
 
-## Fase 7 — Workflow multiagentes: 2–3 dias
+**Implementar:**
 
-Usar um orquestrador consolidado para classificação, extração, compliance e checklist de revisão. Definir contratos entre etapas, idempotência, estado durável e retomada de falhas. Introduzir agentes somente se melhorarem um fluxo já testado.
+- Estados do workflow: `NEW → PROCESSING → ANALYZED → PENDING_REVIEW → APPROVED → ARCHIVED`, com `REJECTED` como resultado alternativo da revisão.
+- Regras de transição explícitas; por exemplo, `APPROVED` não pode voltar para `NEW`.
+- Testes para transições válidas, inválidas e concorrentes.
 
-Aceite: cada etapa é rastreável, falhas podem ser retomadas sem duplicar análises e o checklist final exige aprovação humana.
+**Nota de modelagem:** manter o estado do workflow separado da decisão humana do documento. O documento continua nascendo com status `pending_review`; `NEW` representa o estado inicial do processo, não uma aprovação nem substituição desse status. Somente uma decisão humana explícita pode aprovar ou rejeitar.
 
-## Fase 8 — Observabilidade e entrega: 4–5 dias
+**Demonstra:** Domain-Driven Design, workflow corporativo, State Machine e regras de negócio.
 
-OpenTelemetry, métricas Prometheus e painéis; Docker e pipeline Azure DevOps para lint, testes e imagem, com implantação condicionada a segredos e ambiente disponíveis. Não registrar conteúdo sensível em traces/logs.
+**Aceite:** transições inválidas recusadas; histórico preservado; nenhuma etapa automatizada aprova documentos.
 
-Métricas candidatas: documentos processados, latência de análise, tempo de revisão humana, chamadas LLM e falhas por etapa. Definir unidades, rótulos de baixa cardinalidade e metas depois de obter uma linha de base.
+## Fase 5 — IA Generativa (Single Agent)
 
-Aceite: trace de ponta a ponta, teste de falha de provedor, dashboards com dados reais, pipeline executado e restauração testada. A entrega não deve ser chamada de produção antes de uma revisão de segurança.
+**Objetivo:** produzir sugestões estruturadas a partir de documentos, mantendo a decisão com a pessoa revisora.
 
-## Dependências e decisões pendentes para as fases futuras
+**Implementar:**
 
-- Credenciais e custos do provedor de IA e do provedor OIDC.
-- Ambiente PostgreSQL, armazenamento e acesso ao Azure DevOps.
-- Base documental com autorização de uso e política de retenção.
-- Matriz de permissões e critérios de aprovação definidos pelo responsável do negócio.
+- Extrair texto de PDFs com PyMuPDF ou pdfplumber; usar Tesseract quando OCR for necessário.
+- Integrar um provedor configurável, como OpenAI ou Ollama, sem LangGraph nesta fase.
+- Validar a saída com Pydantic, por exemplo:
 
-Essas dependências não impedem o MVP local. Não foram implementadas nem simuladas neste pacote.
+```python
+class AnalysisResult(BaseModel):
+    document_type: str
+    supplier: str
+    value: float
+    risks: list[str]
+```
+
+- Persistir análise versionada, erros e origem do conteúdo; apresentar campos e riscos como sugestões, sem alterar a decisão humana.
+
+**Estimativas anteriores preservadas:** 2–3 dias para preparação documental e 3–4 dias para extração por IA e saída estruturada.
+
+**Demonstra:** OpenAI, Ollama, Structured Output, Pydantic aplicado à IA e processamento documental.
+
+**Aceite:** saída validada e ligada à versão do documento; PDF textual e digitalizado tratados; falhas e respostas inválidas testadas; documento permanece pendente até decisão humana.
+
+## Fase 6 — Tool Calling: 2–3 dias (estimativa anterior)
+
+**Objetivo:** permitir que o modelo solicite operações reais e limitadas do backend.
+
+**Implementar:** ferramentas como `search_contracts()`, `search_documents()` e `get_pending_reviews()`. Validar argumentos, autenticar e autorizar cada chamada e registrar seu uso. Não permitir SQL arbitrário nem aprovação por ferramenta.
+
+**Fluxo:** pergunta → LLM → ferramenta autorizada → PostgreSQL → resposta.
+
+**Demonstra:** Tool Calling e integração entre LLM e backend.
+
+**Aceite:** consultas estruturadas retornam dados reais autorizados; tentativas sem permissão são negadas; ferramentas não tomam decisões humanas.
+
+## Fase 7 — RAG com pgvector: 3–4 dias (estimativa anterior)
+
+**Objetivo:** fundamentar respostas em evidências recuperáveis e rastreáveis.
+
+**Implementar:** chunking de contratos, normas ANEEL e procedimentos internos; embeddings com sentence-transformers; armazenamento vetorial com pgvector; busca semântica e recuperação de contexto com fonte e página.
+
+**Fluxo:** PDF → chunks → embeddings → pgvector → busca → contexto → LLM.
+
+**Demonstra:** RAG, embeddings, busca semântica e grounding.
+
+**Aceite:** evidências rastreáveis; avaliação em conjunto fixo; resposta declara quando não há base suficiente. Nenhuma resposta é apresentada como parecer oficial.
+
+## Fase 8 — Multiagentes (LangGraph): 2–3 dias (estimativa anterior)
+
+**Objetivo:** orquestrar etapas especializadas somente depois que os fluxos single-agent, tool calling e RAG estiverem testados.
+
+**Implementar:** agentes `Classifier` (classificar documento), `Extractor` (extrair entidades), `Compliance` (apontar questões de conformidade) e `Reviewer` (gerar checklist humano), coordenados por LangGraph. Definir contratos, idempotência, estado durável e retomada de falhas.
+
+**Demonstra:** agentes e orquestração de fluxos complexos.
+
+**Aceite:** cada etapa é rastreável; falhas podem ser retomadas sem duplicar análises; checklist final exige decisão humana.
+
+## Fase 9 — Observabilidade: 4–5 dias (estimativa anterior conjunta com entrega)
+
+**Objetivo:** medir e rastrear o fluxo sem expor conteúdo documental sensível.
+
+**Implementar:** OpenTelemetry para traces de upload, OCR, embeddings, retrieval, LLM e PostgreSQL; Prometheus para métricas como `documents_processed_total`, `analysis_duration_seconds`, `llm_requests_total` e `hitl_review_duration`; dashboards Grafana.
+
+**Demonstra:** observabilidade moderna, telemetria distribuída e monitoramento.
+
+**Aceite:** traces ponta a ponta e dashboards com métricas; falhas são observáveis; logs, traces e labels não vazam conteúdo sensível nem criam cardinalidade desnecessária.
+
+## Fase 10 — DevOps e CI/CD
+
+**Objetivo:** automatizar verificações e entrega com controles de qualidade.
+
+**Implementar:**
+
+- GitHub Actions: lint → testes → build.
+- `azure-pipelines.yml`: lint → testes → Docker build → deploy, condicionado a ambiente e segredos configurados.
+- Policies da branch `main`: branch protegida e pull request obrigatório.
+
+**Demonstra:** Azure DevOps, CI/CD e qualidade de entrega.
+
+**Estimativa:** o intervalo anterior de 4–5 dias cobria observabilidade e entrega em conjunto; não há estimativa independente para esta fase.
+
+**Aceite:** pipeline executado com verificações verdes; deploy depende de aprovação e configuração segura; revisão de segurança antes de declarar produção.
+
+## Ordem final recomendada
+
+1. ✅ Fase 1 — MVP
+2. ✅ Fase 2 — PostgreSQL + Alembic + Docker
+3. Fase 3 — OAuth2 + JWT + RBAC + Auditoria
+4. Fase 4 — Workflow Corporativo (State Machine)
+5. Fase 5 — IA Generativa (Structured Output)
+6. Fase 6 — Tool Calling
+7. Fase 7 — RAG com pgvector
+8. Fase 8 — Multiagentes (LangGraph)
+9. Fase 9 — Observabilidade
+10. Fase 10 — Azure DevOps + CI/CD
+
+## Dependências e decisões pendentes
+
+- Escolher provedor OIDC (Azure AD ou Keycloak), gestão de chaves JWT e política de refresh.
+- Definir matriz de permissões e critérios de auditoria com responsáveis do negócio.
+- Selecionar provedor LLM, limites de custo e política de tratamento de dados.
+- Obter documentos autorizados para avaliação e definir retenção.
+- Configurar ambiente de deploy, secrets e acesso ao Azure DevOps.
+
+Segurança, governança e workflow precedem qualquer fase de IA. Nenhuma automação substitui a decisão humana de revisão.

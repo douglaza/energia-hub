@@ -1,31 +1,44 @@
-# EnergIA Document Review Hub — MVP Python
+# EnergIA Document Review Hub — Python + PostgreSQL
 
 Plataforma local para cadastrar contratos, laudos técnicos, ordens de serviço, pareceres regulatórios e solicitações de clientes do setor elétrico. **A pessoa decide: nenhum documento é aprovado automaticamente.**
 
-Este pacote é independente do aplicativo Lovable. Execute-o no seu computador. Python 3.11+; verificado com Python 3.13. SQLite e arquivos locais dão persistência ao MVP. Não existe integração com a Energisa, Cemig ou ANEEL; os nomes nos exemplos são ilustrativos.
+Python 3.11+, verificado com Python 3.13. PostgreSQL persiste os dados, Alembic controla a evolução do schema e Docker Compose executa a API e o banco localmente. Não existe integração com a Energisa, Cemig ou ANEEL; os nomes nos exemplos são ilustrativos.
 
 ## Documentação complementar
 
 - [Tutorial didático da Fase 1 - MVP local](data/tutorials/01-tutorial-mvp-local.html): visão geral da arquitetura e das tecnologias, com exemplos para iniciantes.
+- [Tutorial didático da Fase 2 - PostgreSQL, Alembic e Docker](data/tutorials/02-tutorial-postgresql-alembic-docker.html): explica a persistência corporativa e as formas de executar a API.
 - [Contexto do projeto](CONTEXT.md): responsabilidades dos componentes, invariantes e orientações para futuras mudanças.
 
 ## Execução rápida
 
-Extraia o ZIP, abra um terminal na pasta `energia-review-hub` e execute:
+O modo recomendado sobe a API e o PostgreSQL juntos. Na raiz do projeto:
 
 ```bash
+cp .env.example .env
+docker compose up --build -d
+docker compose ps
+```
+
+O Compose aguarda o PostgreSQL ficar saudável, executa `alembic upgrade head` dentro do container da API e inicia o Uvicorn. **Não é necessário iniciar outro `uvicorn` no host** nesse modo. Abra **http://127.0.0.1:8000/docs** para operar pelo Swagger, ou `/redoc` para ler a documentação. `GET /health` verifica se o processo responde. Para acompanhar a inicialização: `docker compose logs -f api`.
+
+O PostgreSQL persiste no volume `postgres_data` e os uploads no volume `uploaded_documents`. O limite padrão de upload é **10 MiB (10.485.760 bytes)**. Para parar os serviços sem apagar os dados, use `docker compose down` (não use `-v` se quiser preservar os volumes). A senha em `.env.example` é apenas para desenvolvimento local; troque-a antes de qualquer implantação compartilhada.
+
+### Executar Uvicorn no host (opcional)
+
+Use este modo para desenvolver/recarregar o código Python no host, mantendo o PostgreSQL no Docker. Não suba também o serviço `api` do Compose, pois ele já ocupa a porta 8000:
+
+```bash
+cp .env.example .env
+docker compose up -d postgres
 python -m venv .venv
-# Linux/macOS
 source .venv/bin/activate
-# Windows PowerShell, use em vez da linha acima:
-# .venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+python -m alembic upgrade head
 python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-Abra **http://127.0.0.1:8000/docs** para operar a API pelo Swagger, ou `/redoc` para ler a documentação. `GET /health` verifica se o processo responde.
-
-Opcional: copie `.env.example` para `.env` para configurar banco, diretório e tamanho máximo de upload. Caminhos relativos partem da pasta em que você inicia o comando. O padrão permite PDFs de até **10 MiB (10.485.760 bytes)**. Os diretórios e as tabelas são criados na inicialização, sem dados fictícios. Execute a partir da raiz do pacote.
+O `.env` fornece `DATABASE_URL` com host `localhost` para a aplicação no host. Antes de iniciar o Uvicorn, aplique as migrações manualmente com Alembic: o comando automático `alembic upgrade head` está no entrypoint do container da API, não no lifespan do FastAPI. No PowerShell, ative o ambiente com `.venv\Scripts\Activate.ps1`; os demais comandos Python são os mesmos.
 
 ## Fluxo de ponta a ponta pelo Swagger
 
@@ -73,14 +86,19 @@ Erros: **404** documento/arquivo inexistente, **409** decisão já registrada, *
 
 ## Testes
 
+Os testes também usam PostgreSQL, em um banco separado (`energia_test`) criado na primeira inicialização do serviço. Com o `.env` configurado:
+
 ```bash
+docker compose up -d postgres
+python -m venv .venv
+source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Os testes usam banco e arquivos temporários isolados. Cobrem HITL, validação estrita do booleano, rejeição, proteção contra sobrescrita e decisões concorrentes, persistência ao reiniciar, upload/download, filtros, ausência de arquivos órfãos em uploads inválidos e documentação OpenAPI.
+No Windows PowerShell, ative o ambiente com `.venv\Scripts\Activate.ps1`. As migrações são aplicadas automaticamente ao banco de teste antes da suíte; cada teste limpa os registros no banco dedicado e usa diretório temporário para uploads. Nunca configure `TEST_DATABASE_URL` para apontar ao banco de desenvolvimento.
 
-`requirements.txt` fixa dependências diretas; `requirements-lock.txt` registra o ambiente completo efetivamente testado. Para reproduzir esse ambiente: `python -m pip install -r requirements-lock.txt`.
+Os testes cobrem HITL, validação estrita do booleano, rejeição, proteção contra sobrescrita e decisões concorrentes no PostgreSQL, persistência ao reiniciar, upload/download, filtros, uploads inválidos e OpenAPI. `requirements.txt` fixa dependências diretas; `requirements-lock.txt` registra o ambiente completo.
 
 ## Estrutura
 
@@ -93,7 +111,11 @@ energia-review-hub/
 │   ├── domain/         # Modelos SQLAlchemy e schemas Pydantic v2
 │   ├── repositories/   # Consultas e transação da revisão
 │   └── services/       # Cadastro, consulta e decisão humana
+├── migrations/        # Migrações Alembic
+├── docker/            # Inicialização do banco de teste
 ├── tests/
+├── Dockerfile
+├── docker-compose.yml
 ├── data/
 │   └── tutorials/     # Tutorial; banco e uploads locais não são versionados
 ├── .env.example
@@ -110,9 +132,9 @@ energia-review-hub/
 - **Uso local apenas, sem autenticação.** `reviewer` é um nome declarado, não uma identidade verificada. Não publique, não exponha na rede e não use documentos sensíveis até implementar autenticação, autorização e política de acesso.
 - Sem IA, OCR, extração, RAG, embeddings, tool calling ou agentes. O MVP **não faz análise automática nem avaliação regulatória**; só organiza o documento e registra a decisão humana.
 - A assinatura `%PDF-` é uma verificação básica, não valida a estrutura inteira do PDF nem detecta malware. A leitura segura, antivírus e proteção de arquivos virão depois.
-- SQLite e armazenamento local; backups devem incluir **banco e diretório de arquivos juntos**. Transações protegem decisão e histórico, mas banco e sistema de arquivos não compartilham uma transação distribuída: encerramento abrupto durante upload pode deixar um arquivo órfão.
-- Sem Alembic: `create_all` cria tabelas, não migra esquemas existentes. Evolução de esquema exige migrações na fase 2.
-- Sem RBAC/OAuth2/OIDC, Prometheus, OpenTelemetry, Docker, CI/CD ou Azure Pipeline nesta entrega. Consulte o cronograma para a ordem de implementação.
+- PostgreSQL e uploads persistidos em volumes locais; backups devem incluir **banco e volume de arquivos juntos**. Transações protegem decisão e histórico, mas banco e sistema de arquivos não compartilham uma transação distribuída: encerramento abrupto durante upload pode deixar um arquivo órfão.
+- As migrações são executadas automaticamente no startup do container da API. Para executar a aplicação fora do Compose, configure `DATABASE_URL`, aplique `alembic upgrade head` e então inicie o Uvicorn.
+- Sem RBAC/OAuth2/OIDC, Prometheus, OpenTelemetry, CI/CD ou Azure Pipeline nesta entrega. Consulte o cronograma para a ordem de implementação.
 
 ## O que demonstrar na entrevista
 

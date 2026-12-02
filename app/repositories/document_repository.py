@@ -26,8 +26,8 @@ class DocumentRepository:
         # Conditional update and audit insert share a transaction; competing decisions cannot overwrite one another.
         result = self.session.execute(update(Document).where(
             Document.id == document_id, Document.status == "pending_review"
-        ).values(status="approved" if approved else "rejected"))
-        if result.rowcount != 1:
+        ).values(status="approved" if approved else "rejected").returning(Document.id))
+        if result.scalar_one_or_none() is None:
             self.session.rollback()
             return False
         self.session.add(Review(document_id=document_id, approved=approved, reviewer=reviewer, comments=comments))

@@ -2,8 +2,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from app.api.routes import router
 from app.core.config import Settings
-from app.core.database import Base, build_database
-from app.domain import models  # Register tables before create_all.
+from app.core.database import build_database
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -13,7 +12,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         config.upload_dir.mkdir(parents=True, exist_ok=True)
         engine, session_factory = build_database(config.database_url)
-        Base.metadata.create_all(engine)
         app.state.settings = config
         app.state.session_factory = session_factory
         try:
