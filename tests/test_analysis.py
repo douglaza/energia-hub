@@ -19,12 +19,13 @@ class FakeProvider:
     name = "test-provider"
     model = "test-model"
 
-    def __init__(self, response: str):
+    def __init__(self, response: str, expected_document_type: str = "contract"):
         self.response = response
+        self.expected_document_type = expected_document_type
         self.document_text = None
 
     def generate(self, document_type: str, document_text: str) -> str:
-        assert document_type == "contract"
+        assert document_type == self.expected_document_type
         self.document_text = document_text
         return self.response
 
@@ -34,22 +35,21 @@ class FailingProvider(FakeProvider):
         raise ProviderRequestError
 
 
-def create_text_pdf() -> bytes:
+def create_text_pdf(
+    text: str = "Fornecedor Alfa Ltda. Valor total R$ 1250,00. Prazo de entrega de 30 dias.",
+) -> bytes:
     document = fitz.open()
     page = document.new_page()
-    page.insert_text(
-        (72, 72),
-        "Fornecedor Alfa Ltda. Valor total R$ 1250,00. Prazo de entrega de 30 dias.",
-    )
+    page.insert_text((72, 72), text)
     content = document.tobytes()
     document.close()
     return content
 
 
-def upload_for_analysis(client, content: bytes) -> int:
+def upload_for_analysis(client, content: bytes, document_type: str = "contract") -> int:
     response = client.post(
         "/documents/upload",
-        data={"title": "Contrato Alfa", "document_type": "contract"},
+        data={"title": "Documento de teste", "document_type": document_type},
         files={"file": ("contrato.pdf", content, "application/pdf")},
     )
     assert response.status_code == 201
@@ -98,6 +98,42 @@ def test_analysis_is_structured_versioned_and_keeps_review_human(client):
     assert client.get("/audit-logs?event_type=analysis_succeeded").status_code == 200
 
 
+@pytest.mark.parametrize(
+    ("document_text", "expected_value"),
+    [
+        ("Ordem de serviço. Valor estimado R$ 850,00.", 850.0),
+        (
+            "Valor estimado R$ 850,00. Multa contratual R$ 100,00.",
+            None,
+        ),
+    ],
+)
+def test_missing_model_value_uses_only_unambiguous_brl_amount(
+    client,
+    document_text,
+    expected_value,
+):
+    client.app.state.llm_provider = FakeProvider(
+        json.dumps({
+            "document_type": "service_order",
+            "supplier": "Aurora Energia de Demonstração S.A.",
+            "value": None,
+            "risks": [],
+        }),
+        expected_document_type="service_order",
+    )
+    document_id = upload_for_analysis(
+        client,
+        create_text_pdf(document_text),
+        document_type="service_order",
+    )
+
+    response = client.post(f"/documents/{document_id}/analysis")
+
+    assert response.status_code == 201
+    assert response.json()["result"]["value"] == expected_value
+
+
 def test_invalid_structured_output_is_persisted_as_failure(client):
     client.app.state.llm_provider = FakeProvider('{"document_type": "", "unknown": true}')
     document_id = upload_for_analysis(client, create_text_pdf())
@@ -114,6 +150,7 @@ def test_invalid_structured_output_is_persisted_as_failure(client):
 
 
 def test_unconfigured_provider_is_reported_and_failure_is_persisted(client):
+    client.app.state.llm_provider = None
     document_id = upload_for_analysis(client, create_text_pdf())
 
     response = client.post(f"/documents/{document_id}/analysis")
@@ -187,6 +224,8 @@ def test_openai_compatible_provider_requests_json_mode():
     assert provider.generate("contract", "texto do documento") == '{"risks": []}'
     assert calls[0]["response_format"] == {"type": "json_object"}
     assert calls[0]["model"] == "test-model"
+    assert "R$ 850,00" in calls[0]["messages"][0]["content"]
+    assert "valores estimados" in calls[0]["messages"][0]["content"]
 
 
 def test_openai_provider_requires_a_nonempty_api_key():

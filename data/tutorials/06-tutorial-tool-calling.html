@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Tutorial da Fase 6: consultas documentais com tool calling, ferramentas read-only, autorização e auditoria no EnergIA Document Review Hub.">
+  <title>Fase 6 - Tool Calling | EnergIA Document Review Hub</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #19332f;
+      --muted: #526761;
+      --paper: #f5f8f5;
+      --card: #fff;
+      --green: #176b52;
+      --green-light: #e5f3ed;
+      --blue: #e9f1fb;
+      --orange: #fff2df;
+      --line: #d7e2dc;
+      --shadow: 0 12px 32px rgb(25 51 47 / 7%);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 16px/1.7 "Segoe UI", Arial, sans-serif;
+    }
+    a { color: var(--green); }
+    .hero {
+      padding: 4rem max(1.25rem, calc((100% - 1040px) / 2));
+      background: linear-gradient(135deg, #123f35, #176b52 65%, #36876a);
+      color: #fff;
+    }
+    .hero .eyebrow {
+      margin: 0 0 .7rem;
+      color: #c7eadb;
+      font-size: .85rem;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+    h1 { max-width: 800px; margin: 0; font-size: clamp(2.2rem, 6vw, 4rem); line-height: 1.08; }
+    .hero p { max-width: 740px; margin: 1.2rem 0 0; color: #e4f2eb; font-size: 1.15rem; }
+    .layout {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 760px);
+      gap: 2rem;
+      max-width: 1040px;
+      margin: 2rem auto 5rem;
+      padding: 0 1.25rem;
+    }
+    nav {
+      position: sticky;
+      top: 1rem;
+      align-self: start;
+      padding: 1rem;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--card);
+    }
+    nav strong { display: block; margin: 0 0 .5rem; }
+    nav a {
+      display: block;
+      padding: .3rem 0;
+      color: var(--muted);
+      font-size: .92rem;
+      text-decoration: none;
+    }
+    nav a:hover, nav a:focus { color: var(--green); text-decoration: underline; }
+    main { min-width: 0; }
+    section, .intro-card {
+      margin-bottom: 1.25rem;
+      padding: clamp(1.2rem, 3vw, 2rem);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: var(--card);
+      box-shadow: var(--shadow);
+    }
+    h2 { margin: 0 0 .85rem; font-size: 1.65rem; line-height: 1.25; }
+    h3 { margin: 1.5rem 0 .45rem; font-size: 1.15rem; }
+    p { margin: .65rem 0; }
+    .lead { color: var(--muted); font-size: 1.08rem; }
+    .note, .warning, .analogy { margin: 1rem 0; padding: 1rem 1.1rem; border-radius: 12px; }
+    .note { border-left: 4px solid var(--green); background: var(--green-light); }
+    .warning { border-left: 4px solid #d9902f; background: var(--orange); }
+    .analogy { border: 1px solid #c9d9ed; background: var(--blue); }
+    .diagram {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: .55rem;
+      margin: 1.4rem 0;
+    }
+    .box {
+      flex: 1;
+      min-width: 0;
+      padding: .9rem .65rem;
+      border: 1px solid #b9d6c9;
+      border-radius: 12px;
+      background: #f3faf6;
+      text-align: center;
+    }
+    .box b { display: block; color: var(--green); }
+    .box span { display: block; margin-top: .25rem; color: var(--muted); font-size: .85rem; }
+    .arrow { align-self: center; color: var(--green); font-size: 1.4rem; font-weight: 700; }
+    .steps { padding-left: 1.3rem; }
+    .steps li { padding-left: .35rem; margin: .6rem 0; }
+    code, pre { font-family: Consolas, "Courier New", monospace; }
+    code {
+      padding: .12rem .32rem;
+      border-radius: 5px;
+      background: #eef2ef;
+      font-size: .92em;
+      overflow-wrap: anywhere;
+    }
+    pre {
+      overflow-x: auto;
+      padding: 1rem;
+      border-radius: 12px;
+      background: #18332f;
+      color: #eef8f1;
+      font-size: .9rem;
+      line-height: 1.55;
+    }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .94rem; }
+    th, td { padding: .7rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: var(--green); }
+    footer {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 0 1.25rem 2rem;
+      color: var(--muted);
+      font-size: .9rem;
+    }
+    @media (max-width: 760px) {
+      .layout { grid-template-columns: 1fr; }
+      nav { position: static; }
+      nav a { display: inline-block; margin-right: .8rem; }
+      .diagram { flex-direction: column; }
+      .arrow { transform: rotate(90deg); line-height: 1; }
+    }
+    @media print {
+      body { background: #fff; }
+      .hero { padding: 2rem; print-color-adjust: exact; }
+      .layout { display: block; margin: 1rem auto; }
+      nav { display: none; }
+      section, .intro-card { break-inside: avoid; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <p class="eyebrow">EnergIA Document Review Hub · Guia para iniciantes</p>
+    <h1>Fase 6 - Tool Calling</h1>
+    <p>Como o modelo solicita ferramentas de consulta limitadas para buscar metadados reais no PostgreSQL, sem receber SQL nem poder alterar ou aprovar documentos.</p>
+  </header>
+
+  <div class="layout">
+    <nav aria-label="Índice do tutorial">
+      <strong>Neste tutorial</strong>
+      <a href="#conceito">O que é Tool Calling</a>
+      <a href="#fluxo">Fluxo no sistema</a>
+      <a href="#ferramentas">Ferramentas e permissões</a>
+      <a href="#usar">Fazer uma consulta</a>
+      <a href="#seguranca">Segurança e auditoria</a>
+      <a href="#limites">Limites e erros</a>
+    </nav>
+
+    <main>
+      <div class="intro-card">
+        <p class="lead"><strong>Em uma frase:</strong> o modelo não consulta o banco diretamente. Ele pode pedir ao backend que execute uma função permitida; o backend valida, autoriza, consulta o PostgreSQL e devolve apenas os metadados selecionados.</p>
+        <p>A Fase 6 usa o provedor OpenAI ou Ollama já configurado na Fase 5. Não exige nova biblioteca nem alteração de schema.</p>
+      </div>
+
+      <section id="conceito">
+        <h2>1. O que é Tool Calling?</h2>
+        <p>Tool Calling (chamada de ferramentas) permite que um modelo solicite funções conhecidas pelo sistema. O modelo propõe o nome da ferramenta e seus argumentos; o backend decide se a chamada é válida e autorizada, executa a operação e devolve o resultado ao modelo.</p>
+        <div class="analogy">
+          <strong>Uma comparação cotidiana</strong>
+          <p>Imagine que alguém pede para um assistente localizar contratos. O assistente não recebe a chave do arquivo nem acesso livre ao banco: ele preenche um formulário de busca permitido. O sistema confere os campos, consulta os registros autorizados e devolve uma lista resumida.</p>
+        </div>
+        <div class="warning"><strong>Ponto essencial:</strong> uma chamada de ferramenta é uma solicitação, não uma autorização. Nunca se executa o nome ou o texto de uma função inventada pelo modelo.</div>
+      </section>
+
+      <section id="fluxo">
+        <h2>2. Como a consulta percorre o projeto?</h2>
+        <div class="diagram" role="img" aria-label="Pergunta autenticada enviada ao modelo; modelo escolhe ferramenta; backend valida e autoriza argumentos; repositório consulta PostgreSQL; resultado volta ao modelo e ao usuário">
+          <div class="box"><b>Pergunta</b><span>POST /assistant/query com Bearer token</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>LLM</b><span>Solicita uma função da allowlist</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>Backend</b><span>Valida argumentos e autorização</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>PostgreSQL</b><span>Consulta SQLAlchemy read-only</span></div>
+        </div>
+        <p>O endpoint <code>POST /assistant/query</code> autentica a conta. O serviço envia a pergunta e as definições fixas das ferramentas ao provedor. Se o modelo pedir uma ferramenta, o backend valida seus argumentos com Pydantic, confirma que o nome está na allowlist e executa uma consulta pelo repositório. O resultado é devolvido ao modelo, que formula a resposta final.</p>
+        <p>A conversa pode incluir mais de uma ferramenta, mas há um limite total de cinco chamadas por pergunta. As funções executam apenas consultas; não mudam documentos nem decisões.</p>
+      </section>
+
+      <section id="ferramentas">
+        <h2>3. Ferramentas disponíveis e seus limites</h2>
+        <table>
+          <thead><tr><th>Ferramenta</th><th>O que pode consultar</th><th>Permissão</th></tr></thead>
+          <tbody>
+            <tr><td><code>search_documents</code></td><td>Busca parcial no título e filtros por tipo, status e estado do workflow.</td><td>Todos os perfis autenticados.</td></tr>
+            <tr><td><code>search_contracts</code></td><td>Busca contratos por título, status ou estado do workflow.</td><td>Todos os perfis autenticados.</td></tr>
+            <tr><td><code>get_pending_reviews</code></td><td>Lista documentos com status <code>pending_review</code> e estado <code>PENDING_REVIEW</code>.</td><td>Todos os perfis autenticados, conforme a permissão de leitura de documentos existente.</td></tr>
+          </tbody>
+        </table>
+        <p>Os resultados incluem somente ID, título, tipo, status, estado do workflow e data de criação. As ferramentas não pesquisam o texto do PDF nem retornam arquivos, análises ou comentários de revisão. O limite de cada busca é de 20 registros.</p>
+        <div class="note"><strong>Por que todos os perfis podem consultar?</strong> No RBAC atual, Admin, Supervisor e Analista já podem listar metadados dos documentos pela API. A decisão de revisão continua restrita a Admin e Supervisor; consultar uma pendência não aprova nem rejeita o documento.</div>
+      </section>
+
+      <section id="usar">
+        <h2>4. Fazer uma consulta no Swagger</h2>
+        <p>Configure OpenAI ou Ollama como explicado no <a href="05-tutorial-ia-generativa.html">tutorial da Fase 5</a>, inicie o sistema e autentique-se em <a href="http://127.0.0.1:8000/docs">http://127.0.0.1:8000/docs</a>. Depois use <code>POST /assistant/query</code> com uma pergunta sobre registros do sistema:</p>
+        <pre><code>{
+  "question": "Encontre contratos com Alfa que estão aguardando revisão."
+}</code></pre>
+        <p>Uma resposta pode ter este formato:</p>
+        <pre><code>{
+  "answer": "Encontrei um contrato com Alfa aguardando revisão.",
+  "tools_used": ["search_contracts"]
+}</code></pre>
+        <p><code>tools_used</code> mostra quais funções o modelo pediu. Se nenhum documento corresponder, o modelo deve informar que não encontrou registros suficientes. Confira os filtros e os resultados; a resposta em linguagem natural não substitui a consulta aos dados.</p>
+        <h3>Outros exemplos de perguntas</h3>
+        <ul class="steps">
+          <li>“Quais documentos estão na etapa <code>PROCESSING</code>?” — pesquisa por estado do workflow.</li>
+          <li>“Liste as ordens de serviço cujo título contém Inspeção.” — pesquisa por título e tipo.</li>
+          <li>“Quais documentos aguardam decisão humana?” — consulta a lista de revisões pendentes.</li>
+        </ul>
+        <div class="warning"><strong>Se o provedor estiver desativado:</strong> <code>LLM_PROVIDER=disabled</code> retorna HTTP 503. Configure as variáveis do provedor no <code>.env</code> e recrie a API para aplicar a configuração; os passos estão no <a href="../../README.md#ia-generativa-fase-5">README da Fase 5</a>.</div>
+      </section>
+
+      <section id="seguranca">
+        <h2>5. Segurança e trilha de auditoria</h2>
+        <ul class="steps">
+          <li><strong>Autenticação:</strong> a rota exige JWT válido. Uma chamada sem token recebe HTTP 401.</li>
+          <li><strong>Allowlist:</strong> só existem as três ferramentas descritas nesta página. Solicitar, por exemplo, <code>approve_document</code> é negado.</li>
+          <li><strong>Validação:</strong> Pydantic rejeita campos extras, tipos não reconhecidos e limites inválidos; argumentos não podem ultrapassar 4.096 caracteres.</li>
+          <li><strong>Consultas limitadas:</strong> SQL é construído pelo repositório com parâmetros. Não há entrada que seja executada como SQL.</li>
+          <li><strong>Somente leitura:</strong> não existe ferramenta de aprovação, rejeição, atualização de workflow ou escrita no banco.</li>
+          <li><strong>Auditoria:</strong> sucessos, chamadas negadas e falhas geram eventos em <code>audit_logs</code>.</li>
+        </ul>
+        <p>Os eventos são <code>tool_invoked</code>, <code>tool_invocation_denied</code> e <code>tool_invocation_failed</code>. Eles registram o nome da ferramenta, resultado/contagem ou um código de motivo; não armazenam a pergunta, os argumentos de busca nem o conteúdo documental. Admin e Supervisor podem consultá-los em <code>GET /audit-logs?event_type=tool_invoked</code>.</p>
+        <div class="note"><strong>Decisão humana preservada:</strong> somente <code>POST /documents/{id}/review</code>, usado por Admin ou Supervisor, registra aprovação ou rejeição. A IA não pode decidir pelo usuário.</div>
+      </section>
+
+      <section id="limites">
+        <h2>6. Limites, erros e privacidade</h2>
+        <table>
+          <thead><tr><th>Resposta</th><th>O que significa</th></tr></thead>
+          <tbody>
+            <tr><td><code>401</code></td><td>Token ausente ou inválido; autentique-se no Swagger.</td></tr>
+            <tr><td><code>422</code></td><td>Corpo da pergunta vazio ou acima de 2.000 caracteres.</td></tr>
+            <tr><td><code>502</code></td><td>Provedor indisponível, ferramenta desconhecida, argumentos inválidos ou limite de chamadas excedido.</td></tr>
+            <tr><td><code>503</code></td><td>Provedor de IA desabilitado ou não configurado.</td></tr>
+            <tr><td><code>500</code></td><td>Falha de consulta no PostgreSQL; confira os logs da API.</td></tr>
+          </tbody>
+        </table>
+        <p>Uma pergunta pode executar até cinco chamadas de ferramenta; cada chamada pode retornar até 20 metadados. O texto da pergunta e esses metadados são enviados ao provedor configurado para compor a resposta. Com OpenAI, dados são compartilhados com um serviço externo; com Ollama, o processamento pode ser local conforme a configuração da rede.</p>
+        <p>As ferramentas não incluem o conteúdo dos PDFs. Ainda assim, não envie segredos ou informações pessoais desnecessárias na pergunta e aplique as políticas de privacidade da organização.</p>
+        <div class="warning"><strong>Escopo da Fase 6:</strong> o assistente faz consultas por metadados com funções controladas. Não é RAG, não pesquisa normas ou o conteúdo integral dos contratos e não produz decisões regulatórias.</div>
+        <p>Consulte também o <a href="../../README.md#tool-calling-fase-6">README da Fase 6</a>, o <a href="../../CONTEXT.md">contexto arquitetural</a> e o <a href="../../CRONOGRAMA.md">roadmap</a>. Para workflow e permissões, veja os tutoriais de <a href="03-tutorial-seguranca-governanca.html">Segurança e Governança</a> e <a href="04-tutorial-workflow-corporativo.html">Workflow Corporativo</a>.</p>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <p>Guia da Fase 6 do EnergIA Document Review Hub. As ferramentas consultam dados reais autorizados, mas não alteram documentos nem substituem a revisão humana.</p>
+  </footer>
+</body>
+</html>

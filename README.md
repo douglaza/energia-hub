@@ -11,6 +11,7 @@ Python 3.11+, verificado com Python 3.13. PostgreSQL persiste os dados, Alembic 
 - [Tutorial didático da Fase 3 - Segurança e Governança](data/tutorials/03-tutorial-seguranca-governanca.html): explica login, JWT, refresh, perfis, auditoria e provisionamento de usuários.
 - [Tutorial didático da Fase 4 - Workflow Corporativo](data/tutorials/04-tutorial-workflow-corporativo.html): explica a máquina de estados, transições válidas, revisão humana e auditoria.
 - [Tutorial didático da Fase 5 - IA Generativa](data/tutorials/05-tutorial-ia-generativa.html): mostra como instalar e configurar OpenAI ou Ollama, analisar um PDF e interpretar resultados e falhas.
+- [Tutorial didático da Fase 6 - Tool Calling](data/tutorials/06-tutorial-tool-calling.html): explica as ferramentas read-only, o endpoint do assistente, permissões, validação e auditoria.
 - [Contexto do projeto](CONTEXT.md): responsabilidades dos componentes, invariantes e orientações para futuras mudanças.
 
 ## Execução rápida
@@ -103,6 +104,7 @@ Tipos: `contract`, `technical_report`, `service_order`, `regulatory_opinion`, `c
 | POST | `/login` | OAuth2 Password Flow; retorna access e refresh tokens |
 | POST | `/refresh` | Rotaciona o refresh token de uso único |
 | GET | `/audit-logs` | Consulta paginada; Admin e Supervisor |
+| POST | `/assistant/query` | Consulta autenticada a documentos por ferramentas read-only |
 | POST | `/documents` | Cadastro de metadados; 201 |
 | POST | `/documents/upload` | Upload multipart de PDF; 201 |
 | GET | `/documents` | Lista, filtros `status`/`workflow_state`, `offset` e `limit` (1–100) |
@@ -180,6 +182,8 @@ Com Ollama no mesmo host, use `LLM_BASE_URL=http://localhost:11434/v1`. A API no
 
 PyMuPDF extrai texto; páginas com texto insuficiente passam por Tesseract. Os limites padrão são 100 páginas, 40.000 caracteres enviados ao modelo e 30 segundos por página de OCR. A saída validada por Pydantic contém `document_type`, `supplier`, `value` e `risks`; fornecedor e valor podem ser `null` quando não identificados.
 
+Para `value`, o prompt orienta o modelo a reconhecer também valores estimados e converter, por exemplo, `R$ 850,00` em `850.00`. Se o modelo ainda retornar `null`, a aplicação preenche o campo somente quando o texto contém um único valor monetário explícito em reais; se houver valores diferentes, não tenta adivinhar qual é o principal.
+
 Cada versão registra o SHA-256 do PDF, provedor/modelo, método de extração e páginas submetidas a OCR. Erros de extração, provedor ou formato também são persistidos e consultáveis no endpoint de análises; a API retorna erro em vez de tratar resposta inválida como sucesso. Uma análise válida move o workflow de `PROCESSING` para `ANALYZED`, mas o status continua `pending_review`. **A IA não aprova nem rejeita documentos:** a decisão é sempre humana.
 
 O conteúdo extraído do PDF é enviado ao provedor configurado. Ao usar OpenAI, considere que os dados são compartilhados com um serviço externo e confira as políticas de privacidade e retenção aplicáveis antes de processar documentos reais. Ollama pode operar localmente, dependendo da configuração de rede. As sugestões não são parecer regulatório e não substituem conferência humana. LangGraph, RAG e tool calling não fazem parte desta fase.
@@ -189,6 +193,37 @@ O conteúdo extraído do PDF é enviado ao provedor configurado. Ao usar OpenAI,
 O endpoint `GET /audit-logs` é restrito a Admin e Supervisor e aceita `event_type`, `offset` e `limit`. Upload/criação, autenticação, rotação de refresh, transições de workflow, solicitações/resultados/falhas de análise e decisões humanas geram eventos sem incluir senha, token ou conteúdo do documento.
 
 Erros: **401** credencial ausente/inválida ou refresh já utilizado, **403** perfil sem permissão, **404** documento/arquivo inexistente, **409** decisão já registrada ou transição/análise inválida, **413** upload ou extração acima dos limites, **415** extensão/assinatura inadequada, **422** PDF inválido ou dados inválidos, **502** erro do provedor/resposta estruturada inválida, **503** provedor não configurado ou OCR indisponível. Falhas inesperadas de infraestrutura retornam 500 e devem ser diagnosticadas no terminal. Não há retentativa automática.
+
+## Tool Calling (Fase 6)
+
+O endpoint autenticado `POST /assistant/query` permite fazer perguntas sobre os metadados dos documentos. O provedor configurado em `LLM_PROVIDER` pode escolher entre ferramentas pré-definidas; o backend valida os argumentos, verifica o perfil do usuário e executa consultas SQLAlchemy controladas no PostgreSQL. O corpo da requisição é:
+
+```json
+{"question": "Quais contratos estão aguardando revisão?"}
+```
+
+Exemplo de resposta:
+
+```json
+{
+  "answer": "Encontrei 2 contratos aguardando revisão.",
+  "tools_used": ["search_contracts"]
+}
+```
+
+Ferramentas disponíveis:
+
+| Ferramenta | O que consulta | Permissão |
+|---|---|---|
+| `search_documents` | Título (busca parcial), tipo, status e estado do workflow | Todos os perfis autenticados |
+| `search_contracts` | Os mesmos filtros, restritos ao tipo `contract` | Todos os perfis autenticados |
+| `get_pending_reviews` | Documentos em `PENDING_REVIEW` e `pending_review` | Todos os perfis autenticados |
+
+O parâmetro `limit` é limitado a 20 resultados. A resposta contém somente metadados (ID, título, tipo, status, estado e data de criação); o modelo não recebe o PDF ou seu texto por estas ferramentas. Argumentos desconhecidos ou fora dos limites são rejeitados. Cada requisição pode executar no máximo cinco chamadas de ferramenta.
+
+As ferramentas são somente leitura: não há SQL arbitrário, alteração de workflow, aprovação ou rejeição disponíveis ao modelo. Uma chamada sem autenticação retorna **401**; ferramenta desconhecida ou argumentos inválidos são rejeitados. A leitura de metadados segue o acesso já concedido a todos os perfis autenticados pela listagem de documentos. Os eventos `tool_invoked`, `tool_invocation_denied` e `tool_invocation_failed` são gravados em `audit_logs` sem incluir a pergunta, os argumentos de busca ou o conteúdo documental.
+
+Para experimentar, autentique-se no Swagger e use `POST /assistant/query`. A pergunta e os metadados retornados pelas ferramentas são enviados ao provedor LLM configurado; aplique a mesma cautela de privacidade descrita na Fase 5. Se `LLM_PROVIDER=disabled`, a API retorna **503**. As respostas são informativas e não executam nem substituem uma decisão humana.
 
 ## Testes
 
@@ -204,7 +239,7 @@ python -m pytest
 
 No Windows PowerShell, ative o ambiente com `.venv\Scripts\Activate.ps1`. As migrações são aplicadas automaticamente ao banco de teste antes da suíte; cada teste limpa os registros no banco dedicado e usa diretório temporário para uploads. Nunca configure `TEST_DATABASE_URL` para apontar ao banco de desenvolvimento.
 
-Os testes cobrem autenticação, rotação de refresh tokens, permissões por perfil, identidade do revisor, auditoria atômica, transições válidas/inválidas e concorrentes, análise versionada, hash de origem, OCR, respostas estruturadas inválidas, falhas do provedor, estados terminais, HITL, proteção contra sobrescrita, persistência ao reiniciar, upload/download, filtros, uploads inválidos e OpenAPI. `requirements.txt` fixa dependências diretas; `requirements-lock.txt` registra o ambiente completo.
+Os testes cobrem autenticação, rotação de refresh tokens, permissões por perfil, identidade do revisor, auditoria atômica, transições válidas/inválidas e concorrentes, análise versionada, hash de origem, OCR, respostas estruturadas inválidas, falhas do provedor, tool calling, allowlist, validação/autorização/auditoria das ferramentas, estados terminais, HITL, proteção contra sobrescrita, persistência ao reiniciar, upload/download, filtros, uploads inválidos e OpenAPI. `requirements.txt` fixa dependências diretas; `requirements-lock.txt` registra o ambiente completo.
 
 ## Estrutura
 
@@ -238,7 +273,7 @@ energia-review-hub/
 - OAuth2 Password Flow com JWT HS256; configure `JWT_SECRET_KEY` com pelo menos 32 caracteres aleatórios. Em produção, use gestão de segredos, rotação de chaves, TLS e um provedor OIDC (Azure AD/Keycloak) em vez do fluxo local de senha.
 - Senhas são armazenadas com Argon2; refresh tokens têm rotação de uso único persistida no PostgreSQL. As contas são criadas pela CLI, sem cadastro público ou API de administração de usuários.
 - `audit_logs` registra criação/upload, autenticação, rotação de token, solicitações/resultados/falhas de análise, workflow e decisões humanas. Admin e Supervisor consultam a trilha.
-- A análise por IA é opcional e configurável via OpenAI ou Ollama compatível com a API OpenAI. Sua saída é validada por Pydantic e armazenada como sugestão versionada; não aprova nem rejeita documentos. RAG, embeddings, tool calling e multiagentes não fazem parte desta fase.
+- A análise por IA é opcional e configurável via OpenAI ou Ollama compatível com a API OpenAI. Sua saída é validada por Pydantic e armazenada como sugestão versionada; não aprova nem rejeita documentos. RAG, embeddings e multiagentes ainda não fazem parte do projeto; consultas Tool Calling read-only estão disponíveis em `POST /assistant/query`.
 - A assinatura `%PDF-` é uma verificação básica, não valida a estrutura inteira do PDF nem detecta malware. A leitura segura, antivírus e proteção de arquivos virão depois.
 - PostgreSQL e uploads persistidos em volumes locais; backups devem incluir **banco e volume de arquivos juntos**. Transações protegem decisão e histórico, mas banco e sistema de arquivos não compartilham uma transação distribuída: encerramento abrupto durante upload pode deixar um arquivo órfão.
 - As migrações são executadas automaticamente no startup do container da API. Para executar a aplicação fora do Compose, configure `DATABASE_URL`, aplique `alembic upgrade head` e então inicie o Uvicorn.

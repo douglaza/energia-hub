@@ -1,3 +1,5 @@
+from typing import Literal
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.domain.models import AuditLog, User
@@ -24,6 +26,33 @@ class AuditLogRepository:
             target_id=str(target_id) if target_id is not None else None,
             details=details,
         ))
+
+    def record_tool_invocation(
+        self,
+        tool_name: str,
+        actor: User,
+        outcome: Literal["succeeded", "denied", "failed"],
+        result_count: int | None = None,
+        reason_code: str | None = None,
+    ) -> None:
+        event_type = {
+            "succeeded": "tool_invoked",
+            "denied": "tool_invocation_denied",
+            "failed": "tool_invocation_failed",
+        }[outcome]
+        details = {"outcome": outcome}
+        if result_count is not None:
+            details["result_count"] = result_count
+        if reason_code is not None:
+            details["reason_code"] = reason_code
+        self.add(
+            event_type,
+            actor=actor,
+            target_type="tool",
+            target_id=tool_name,
+            details=details,
+        )
+        self.session.commit()
 
     def list(self, event_type: str | None, offset: int, limit: int) -> list[AuditLog]:
         statement = select(AuditLog).order_by(AuditLog.id.desc()).offset(offset).limit(limit)

@@ -9,15 +9,15 @@ A análise usa PyMuPDF e, quando necessário, Tesseract OCR; OpenAI ou Ollama po
 ## Componentes e responsabilidades
 
 - `main.py`: fábrica da aplicação, ciclo de vida e endpoint de saúde; valida a chave JWT, configura engine/sessões e cria/fecha o cliente LLM no startup. Importar o módulo não cria diretórios nem conecta ao banco.
-- `app/api/routes.py`: rotas de documentos e análises, validação HTTP e upload; operações documentais exigem usuário autenticado. Não deve conter SQL.
+- `app/api/routes.py` e `app/api/assistant_routes.py`: rotas de documentos, análise e consulta do assistente, validação HTTP e upload; operações exigem usuário autenticado. Não devem conter SQL.
 - `app/api/auth_routes.py`: endpoints `/login`, `/refresh` e `/audit-logs`.
-- `app/api/dependencies.py`: injeta sessão por requisição, resolve usuário pelo access token e aplica dependências de autorização por perfil; configura os serviços de documento e análise.
-- `app/domain/schemas.py`: schemas Pydantic v2, enums, validação e formatos de entrada/saída. `HumanReview` não aceita um nome de revisor enviado pelo cliente; `AnalysisResult` valida a saída do modelo.
+- `app/api/dependencies.py`: injeta sessão por requisição, resolve usuário pelo access token e aplica dependências de autorização por perfil; configura os serviços de documento, análise e tool calling.
+- `app/domain/schemas.py`: schemas Pydantic v2, enums, validação e formatos de entrada/saída. `HumanReview` não aceita um nome de revisor enviado pelo cliente; `AnalysisResult` valida a saída do modelo; argumentos das ferramentas têm schemas restritos.
 - `app/domain/models.py`: modelos ORM de `Document` (com status de revisão e estado de workflow separados), `Analysis` (resultados versionados e proveniência), `Review`, `User`, `RefreshToken` e `AuditLog`.
 - `app/core/security.py`: hash/validação de senha, normalização de username e validação de `JWT_SECRET_KEY`.
 - `app/core/config.py`: configurações via `pydantic-settings` e `.env`, incluindo segredo JWT e durações dos tokens.
 - `app/core/database.py`: configuração da engine PostgreSQL/psycopg e sessões SQLAlchemy.
-- `app/services/`: regras de documentos, autenticação, extração de PDF/OCR e orquestração do provedor de IA.
+- `app/services/`: regras de documentos, autenticação, extração de PDF/OCR e orquestração de IA. `tool_calling_service.py` executa somente ferramentas read-only allowlisted, valida argumentos, aplica autorização e registra auditoria.
 - `app/repositories/`: SQL para documentos, análises, usuários/tokens e auditoria; persistência de análise e eventos é transacional.
 - `app/cli.py`: provisiona contas locais sem cadastro público; solicita a senha sem exibi-la.
 - `migrations/`: histórico versionado do schema via Alembic.
@@ -44,6 +44,8 @@ Repositórios (SQLAlchemy / consultas SQL)
         +----> diretório/volume de uploads (PDFs)
         |
         +----> provedor LLM configurado (saída estruturada)
+        |
+        +----> ferramentas allowlist → repositórios → PostgreSQL
 ```
 
 ## Autenticação e autorização
@@ -54,7 +56,8 @@ Repositórios (SQLAlchemy / consultas SQL)
 - Endpoints de documentos exigem `Authorization: Bearer <access_token>`. Usuários e perfil são resolvidos no banco; payloads não definem identidade.
 - Admin acessa todos os recursos da API; Supervisor consulta documentos, decide revisões e consulta auditoria; Analista cadastra/consulta documentos, sem decidir revisões nem consultar auditoria.
 - Contas são criadas pela CLI, sem endpoint público de registro. O comando de criação registra `user_created`.
-- `/audit-logs` é acessível a Admin e Supervisor; registra `document_created`, `document_uploaded`, `workflow_transitioned`, `analysis_requested`, `analysis_succeeded`, `analysis_failed`, eventos de autenticação/refresh e `review_approved`/`review_rejected`. Conteúdo de documentos, senhas, tokens e respostas completas do modelo não são incluídos nos eventos.
+- `/audit-logs` é acessível a Admin e Supervisor; registra `document_created`, `document_uploaded`, `workflow_transitioned`, `analysis_requested`, `analysis_succeeded`, `analysis_failed`, `tool_invoked`, `tool_invocation_denied`, `tool_invocation_failed`, eventos de autenticação/refresh e `review_approved`/`review_rejected`. Conteúdo de documentos, perguntas, argumentos de busca, senhas, tokens e respostas completas do modelo não são incluídos nos eventos.
+- `POST /assistant/query` exige usuário autenticado. As três ferramentas são read-only e respeitam o acesso a metadados já concedido aos perfis autenticados. Chamadas e negações ficam auditadas sem pergunta ou argumentos de busca.
 - Análises de PDF são opcionais (`LLM_PROVIDER=disabled` por padrão); OpenAI exige `OPENAI_API_KEY`, Ollama usa endpoint compatível com API OpenAI. O cliente é criado e fechado no lifespan da aplicação.
 
 ## Workflow, fluxo principal e invariantes
@@ -71,6 +74,7 @@ Repositórios (SQLAlchemy / consultas SQL)
 10. `AnalysisResult` valida `document_type`, `supplier`, `value` e `risks`. Uma resposta válida cria uma versão ligada ao SHA-256 do PDF e à origem do processamento; resultados e falhas ficam em `analyses`, e eventos correspondentes em `audit_logs`.
 11. Uma análise válida move `PROCESSING` para `ANALYZED`, mas mantém `status=pending_review`. Falha do provedor, extração ou validação é persistida e retorna erro HTTP explícito; não altera a decisão nem aprova/rejeita documento.
 12. Consultas e downloads não mudam status ou workflow. PostgreSQL e uploads persistem em volumes Docker; um backup deve incluir banco e volume de arquivos, que não compartilham transação distribuída.
+13. `POST /assistant/query` permite somente as ferramentas read-only `search_documents`, `search_contracts` e `get_pending_reviews`. Argumentos são validados por Pydantic, cada invocação é autorizada e auditada, e não há ferramenta para SQL arbitrário ou decisão de revisão.
 
 ## Ferramentas e execução
 
@@ -97,6 +101,7 @@ Para executar Uvicorn no host, suba só `postgres` com `docker compose up -d pos
 - Análises são sugestões versionadas ligadas ao hash do PDF; falhas e proveniência devem permanecer consultáveis. Nunca converter saída de IA em aprovação/rejeição.
 - Nunca confiar em identidade ou perfil enviados no corpo da requisição; derivar ambos da conta autenticada.
 - Restringir endpoints novos por autenticação e perfil; não criar cadastro público ou devolver hashes, tokens ou segredos.
+- Tool calling deve manter allowlist explícita, argumentos validados, limite de chamadas, autorização por ferramenta e auditoria sem conteúdo sensível. Nunca oferecer ferramentas de aprovação/rejeição ou SQL arbitrário.
 - Configurar recursos durante o startup e injetar sessões por requisição. Imports não devem conectar/criar banco ou diretórios.
 - Manter explícitos erros de domínio/HTTP; não substituir erros por sucesso ou defaults silenciosos.
 - Criar testes focados para novos comportamentos e executar os testes existentes relacionados; persistência deve ser testada com PostgreSQL.
@@ -110,6 +115,7 @@ Para executar Uvicorn no host, suba só `postgres` com `docker compose up -d pos
 | POST | `/login` | Público; OAuth2 Password Flow, emite tokens |
 | POST | `/refresh` | Público com refresh token; rotaciona token |
 | GET | `/audit-logs` | Admin/Supervisor; consulta paginada |
+| POST | `/assistant/query` | Autenticado; consulta de documentos via ferramentas read-only |
 | POST | `/documents` | Autenticado; cadastrar metadados |
 | POST | `/documents/upload` | Autenticado; cadastrar e armazenar PDF |
 | GET | `/documents` | Autenticado; listar com filtro e paginação |

@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
+from app.api.assistant_routes import router as assistant_router
 from app.api.auth_routes import router as auth_router
 from app.api.routes import router
 from app.core.config import Settings
@@ -39,6 +40,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.include_router(router)
+    app.include_router(assistant_router)
     app.include_router(auth_router)
 
     @app.get("/health", tags=["Saúde"])

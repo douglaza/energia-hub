@@ -36,6 +36,10 @@ modelo, método/páginas de OCR, resultado validado ou erro sanitizado. Constrai
 impedem versões não positivas e combinações inconsistentes entre status,
 resultado e erro. Nenhuma análise altera o status de revisão.
 
+A Fase 6 não altera o schema: as chamadas das ferramentas reutilizam a tabela
+`audit_logs` existente para registrar sucesso, negação e falha, sem armazenar
+perguntas ou argumentos de busca.
+
 ## Criar uma migração
 
 Depois de alterar os modelos, gere uma revisão candidata e confira o arquivo

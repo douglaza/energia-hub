@@ -2,7 +2,7 @@
 
 Este roadmap prioriza fundamentos de engenharia antes de IA: persistência, segurança, governança e workflow. As estimativas mantidas são referências anteriores em dias úteis de desenvolvimento para uma pessoa, não datas ou compromissos. Fases sem estimativa equivalente não recebem prazo inventado; o total deve ser recalculado quando o escopo for detalhado.
 
-## Fase 1 — MVP local (concluída): 2–3 dias
+## Fase 1 — MVP local [concluída]
 
 **Objetivo:** disponibilizar o fluxo básico de cadastro e revisão humana de documentos.
 
@@ -10,7 +10,7 @@ Este roadmap prioriza fundamentos de engenharia antes de IA: persistência, segu
 
 **Aceite:** enviar PDF, conferir manualmente, registrar uma decisão humana, consultar o histórico e confirmar persistência após reiniciar. Todo documento nasce pendente; não há aprovação automática.
 
-## Fase 2 — Persistência Corporativa + Docker (concluída): 3–4 dias
+## Fase 2 — Persistência Corporativa + Docker [concluída]
 
 **Objetivo:** substituir a persistência SQLite do MVP por PostgreSQL e estabelecer uma base reproduzível para evoluir o schema.
 
@@ -26,7 +26,7 @@ Este roadmap prioriza fundamentos de engenharia antes de IA: persistência, segu
 
 **Aceite:** migração reproduzível em banco vazio; API e banco sobem pelo Compose; consultas, uploads e decisões concorrentes funcionam em PostgreSQL.
 
-## Fase 3 — Segurança e Governança (concluída)
+## Fase 3 — Segurança e Governança [concluída]
 
 **Objetivo:** proteger os endpoints e tornar a identidade, autorização e trilha de auditoria verificáveis antes de adicionar IA.
 
@@ -43,7 +43,7 @@ Este roadmap prioriza fundamentos de engenharia antes de IA: persistência, segu
 
 **Aceite:** identidade do revisor derivada da sessão autenticada; permissões por perfil testadas; eventos de auditoria consultáveis e sem conteúdo sensível desnecessário. Eventos de análise serão adicionados na fase que implementar análise.
 
-## Fase 4 — Workflow Corporativo (State Machine) (concluída)
+## Fase 4 — Workflow Corporativo (State Machine) [concluída]
 
 **Objetivo:** explicitar estados e transições válidas do processamento e da revisão.
 
@@ -63,7 +63,7 @@ Este roadmap prioriza fundamentos de engenharia antes de IA: persistência, segu
 
 **Aceite:** transições inválidas recusadas; histórico preservado; nenhuma etapa automatizada aprova documentos.
 
-## Fase 5 — IA Generativa (Single Agent) (concluída)
+## Fase 5 — IA Generativa (Single Agent) [concluída]
 
 **Objetivo:** produzir sugestões estruturadas a partir de documentos, mantendo a decisão com a pessoa revisora.
 
@@ -92,17 +92,24 @@ class AnalysisResult(BaseModel):
 
 **Aceite atendido:** saída validada e ligada ao hash/versão do documento; PDFs textuais e digitalizados tratados; falhas e respostas inválidas cobertas por testes; documento permanece pendente até decisão humana.
 
-## Fase 6 — Tool Calling: 2–3 dias (estimativa anterior)
+## Fase 6 — Tool Calling [concluída]
 
 **Objetivo:** permitir que o modelo solicite operações reais e limitadas do backend.
 
-**Implementar:** ferramentas como `search_contracts()`, `search_documents()` e `get_pending_reviews()`. Validar argumentos, autenticar e autorizar cada chamada e registrar seu uso. Não permitir SQL arbitrário nem aprovação por ferramenta.
+**Entregue:**
+
+- `POST /assistant/query` recebe uma pergunta autenticada e executa o ciclo LLM → ferramenta → PostgreSQL → resposta.
+- Ferramentas read-only `search_documents`, `search_contracts` e `get_pending_reviews`, com argumentos validados por Pydantic e limite de 20 resultados.
+- As três ferramentas respeitam o acesso de leitura já concedido a todos os perfis autenticados; decisões de revisão continuam restritas a Admin/Supervisor.
+- Allowlist de funções, limite de cinco invocações por pergunta e consultas SQLAlchemy parametrizadas no repositório; nenhum SQL arbitrário.
+- Auditoria de chamadas bem-sucedidas, negadas e falhas em `audit_logs`, sem registrar pergunta, argumentos nem conteúdo documental.
+- Não existe ferramenta para alterar workflow ou aprovar/rejeitar; a decisão continua humana.
 
 **Fluxo:** pergunta → LLM → ferramenta autorizada → PostgreSQL → resposta.
 
 **Demonstra:** Tool Calling e integração entre LLM e backend.
 
-**Aceite:** consultas estruturadas retornam dados reais autorizados; tentativas sem permissão são negadas; ferramentas não tomam decisões humanas.
+**Aceite atendido:** consultas estruturadas retornam metadados autorizados; argumentos inválidos e tentativas sem permissão são negados e auditados; ferramentas não alteram dados nem tomam decisões humanas. Testes cobrem o fluxo, autorização, auditoria, argumentos inválidos e ausência de ferramentas de escrita.
 
 ## Fase 7 — RAG com pgvector: 3–4 dias (estimativa anterior)
 

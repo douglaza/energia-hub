@@ -1,4 +1,6 @@
 import hashlib
+import re
+from decimal import Decimal
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -14,6 +16,22 @@ from app.services.llm_provider import (
     StructuredOutputProvider,
 )
 from app.services.pdf_extractor import ExtractedPdfText, PdfExtractionError, PdfTextExtractor
+
+
+_BRL_AMOUNT_PATTERN = re.compile(
+    r"R\$\s*(-?(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?)(?!\d|[.,]\d)",
+    re.IGNORECASE,
+)
+
+
+def _unambiguous_brl_value(text: str) -> float | None:
+    amounts = {
+        Decimal(match.replace(".", "").replace(",", "."))
+        for match in _BRL_AMOUNT_PATTERN.findall(text)
+    }
+    if len(amounts) != 1:
+        return None
+    return float(next(iter(amounts)))
 
 
 class AnalysisService:
@@ -142,6 +160,11 @@ class AnalysisService:
                 ocr_pages=extraction.ocr_pages,
             )
             raise HTTPException(status_code=502, detail=message) from exc
+
+        if result.value is None:
+            explicit_value = _unambiguous_brl_value(extraction.text)
+            if explicit_value is not None:
+                result = result.model_copy(update={"value": explicit_value})
 
         completed_analysis = self.analysis_repository.complete(
             analysis.id,

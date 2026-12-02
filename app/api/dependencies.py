@@ -12,6 +12,7 @@ from app.services.auth_service import AuthService
 from app.services.audit_service import AuditService
 from app.services.document_service import DocumentService
 from app.services.pdf_extractor import PdfTextExtractor
+from app.services.tool_calling_service import ToolCallingService
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/login")
 
@@ -38,6 +39,15 @@ def get_analysis_service(request: Request, session: Session = Depends(get_sessio
             settings.ocr_languages,
             settings.ocr_page_timeout_seconds,
         ),
+        request.app.state.llm_provider,
+    )
+
+
+def get_tool_calling_service(request: Request, session: Session = Depends(get_session)):
+    audit_repository = AuditLogRepository(session)
+    return ToolCallingService(
+        DocumentRepository(session, audit_repository),
+        audit_repository,
         request.app.state.llm_provider,
     )
 

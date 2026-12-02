@@ -115,6 +115,39 @@ class AnalysisResponse(BaseModel):
         return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
+class AssistantQueryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    question: str = Field(min_length=1, max_length=2000)
+
+
+class AssistantQueryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    answer: str = Field(min_length=1, max_length=10000)
+    tools_used: list[str] = Field(max_length=5)
+
+
+class SearchDocumentsToolArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    query: str | None = Field(default=None, min_length=1, max_length=200)
+    document_type: DocumentType | None = None
+    status: DocumentStatus | None = None
+    workflow_state: WorkflowState | None = None
+    limit: int = Field(default=10, ge=1, le=20, strict=True)
+
+
+class SearchContractsToolArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    query: str | None = Field(default=None, min_length=1, max_length=200)
+    status: DocumentStatus | None = None
+    workflow_state: WorkflowState | None = None
+    limit: int = Field(default=10, ge=1, le=20, strict=True)
+
+
+class GetPendingReviewsToolArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    limit: int = Field(default=10, ge=1, le=20, strict=True)
+
+
 class TokenResponse(BaseModel):
     access_token: str
     refresh_token: str

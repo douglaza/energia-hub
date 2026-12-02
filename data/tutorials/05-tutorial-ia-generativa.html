@@ -283,6 +283,7 @@ OPENAI_API_KEY=</code></pre>
             <tr><td><code>risks</code></td><td>Lista de pontos que merecem conferência humana.</td></tr>
           </tbody>
         </table>
+        <p>Para <code>value</code>, o prompt orienta o modelo a reconhecer valores estimados e converter, por exemplo, <code>R$ 850,00</code> em <code>850.00</code>. Se o modelo ainda retornar <code>null</code>, a aplicação só preenche o valor automaticamente quando encontra um único valor monetário explícito em reais no texto. Se houver valores diferentes, mantém <code>null</code> em vez de adivinhar.</p>
         <p>O resultado é uma sugestão, não uma fonte de verdade. Confira os dados no PDF, especialmente valores, nomes, prazos e riscos.</p>
       </section>
 
