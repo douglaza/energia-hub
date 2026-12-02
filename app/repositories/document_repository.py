@@ -25,18 +25,56 @@ class DocumentRepository:
     def get(self, document_id: int) -> Document | None:
         return self.session.get(Document, document_id)
 
-    def list(self, status: str | None, offset: int, limit: int):
+    def list(
+        self, status: str | None, workflow_state: str | None, offset: int, limit: int
+    ):
         statement = select(Document).order_by(Document.id.desc()).offset(offset).limit(limit)
         if status is not None:
             statement = statement.where(Document.status == status)
+        if workflow_state is not None:
+            statement = statement.where(Document.workflow_state == workflow_state)
         return self.session.scalars(statement).all()
+
+    def transition_workflow(
+        self,
+        document_id: int,
+        expected_state: str,
+        target_state: str,
+        actor: User,
+    ) -> bool:
+        result = self.session.execute(
+            update(Document)
+            .where(
+                Document.id == document_id,
+                Document.workflow_state == expected_state,
+            )
+            .values(workflow_state=target_state)
+            .returning(Document.id)
+        )
+        if result.scalar_one_or_none() is None:
+            self.session.rollback()
+            return False
+        self.audit_repository.add(
+            "workflow_transitioned",
+            actor=actor,
+            target_type="document",
+            target_id=document_id,
+            details={"from_state": expected_state, "to_state": target_state},
+        )
+        self.session.commit()
+        return True
 
     def record_review(
         self, document_id: int, approved: bool, reviewer: User, comments: str | None
     ) -> bool:
         result = self.session.execute(update(Document).where(
-            Document.id == document_id, Document.status == "pending_review"
-        ).values(status="approved" if approved else "rejected").returning(Document.id))
+            Document.id == document_id,
+            Document.status == "pending_review",
+            Document.workflow_state == "PENDING_REVIEW",
+        ).values(
+            status="approved" if approved else "rejected",
+            workflow_state="APPROVED" if approved else "REJECTED",
+        ).returning(Document.id))
         if result.scalar_one_or_none() is None:
             self.session.rollback()
             return False
@@ -52,6 +90,10 @@ class DocumentRepository:
             actor=reviewer,
             target_type="document",
             target_id=document_id,
+            details={
+                "from_state": "PENDING_REVIEW",
+                "to_state": "APPROVED" if approved else "REJECTED",
+            },
         )
         self.session.commit()
         return True

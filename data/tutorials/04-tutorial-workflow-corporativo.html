@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Tutorial didático da Fase 4: workflow corporativo e máquina de estados para documentos no EnergIA Document Review Hub.">
+  <title>Fase 4 - Workflow Corporativo | EnergIA Document Review Hub</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #19332f;
+      --muted: #526761;
+      --paper: #f5f8f5;
+      --card: #fff;
+      --green: #176b52;
+      --green-light: #e5f3ed;
+      --blue: #e9f1fb;
+      --orange: #fff2df;
+      --line: #d7e2dc;
+      --shadow: 0 12px 32px rgb(25 51 47 / 7%);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 16px/1.7 "Segoe UI", Arial, sans-serif;
+    }
+    a { color: var(--green); }
+    .hero {
+      padding: 4rem max(1.25rem, calc((100% - 1040px) / 2));
+      background: linear-gradient(135deg, #123f35, #176b52 65%, #36876a);
+      color: #fff;
+    }
+    .hero .eyebrow {
+      margin: 0 0 .7rem;
+      color: #c7eadb;
+      font-size: .85rem;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+    h1 { max-width: 800px; margin: 0; font-size: clamp(2.2rem, 6vw, 4rem); line-height: 1.08; }
+    .hero p { max-width: 740px; margin: 1.2rem 0 0; color: #e4f2eb; font-size: 1.15rem; }
+    .layout {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 760px);
+      gap: 2rem;
+      max-width: 1040px;
+      margin: 2rem auto 5rem;
+      padding: 0 1.25rem;
+    }
+    nav {
+      position: sticky;
+      top: 1rem;
+      align-self: start;
+      padding: 1rem;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--card);
+    }
+    nav strong { display: block; margin: 0 0 .5rem; }
+    nav a {
+      display: block;
+      padding: .3rem 0;
+      color: var(--muted);
+      font-size: .92rem;
+      text-decoration: none;
+    }
+    nav a:hover, nav a:focus { color: var(--green); text-decoration: underline; }
+    main { min-width: 0; }
+    section, .intro-card {
+      margin-bottom: 1.25rem;
+      padding: clamp(1.2rem, 3vw, 2rem);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: var(--card);
+      box-shadow: var(--shadow);
+    }
+    h2 { margin: 0 0 .85rem; font-size: 1.65rem; line-height: 1.25; }
+    h3 { margin: 1.5rem 0 .45rem; font-size: 1.15rem; }
+    p { margin: .65rem 0; }
+    .lead { color: var(--muted); font-size: 1.08rem; }
+    .note, .warning, .analogy { margin: 1rem 0; padding: 1rem 1.1rem; border-radius: 12px; }
+    .note { border-left: 4px solid var(--green); background: var(--green-light); }
+    .warning { border-left: 4px solid #d9902f; background: var(--orange); }
+    .analogy { border: 1px solid #c9d9ed; background: var(--blue); }
+    .diagram {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: .55rem;
+      margin: 1.4rem 0;
+    }
+    .box {
+      flex: 1;
+      min-width: 0;
+      padding: .9rem .65rem;
+      border: 1px solid #b9d6c9;
+      border-radius: 12px;
+      background: #f3faf6;
+      text-align: center;
+    }
+    .box b { display: block; color: var(--green); }
+    .box span { display: block; margin-top: .25rem; color: var(--muted); font-size: .85rem; }
+    .arrow { align-self: center; color: var(--green); font-size: 1.4rem; font-weight: 700; }
+    .branch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: .75rem;
+      margin: .75rem 0 1.4rem;
+    }
+    .branch .box { text-align: left; }
+    .steps { padding-left: 1.3rem; }
+    .steps li { padding-left: .35rem; margin: .6rem 0; }
+    code, pre { font-family: Consolas, "Courier New", monospace; }
+    code {
+      padding: .12rem .32rem;
+      border-radius: 5px;
+      background: #eef2ef;
+      font-size: .92em;
+      overflow-wrap: anywhere;
+    }
+    pre {
+      overflow-x: auto;
+      padding: 1rem;
+      border-radius: 12px;
+      background: #18332f;
+      color: #eef8f1;
+      font-size: .9rem;
+      line-height: 1.55;
+    }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .94rem; }
+    th, td { padding: .7rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: var(--green); }
+    footer {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 0 1.25rem 2rem;
+      color: var(--muted);
+      font-size: .9rem;
+    }
+    @media (max-width: 760px) {
+      .layout { grid-template-columns: 1fr; }
+      nav { position: static; }
+      nav a { display: inline-block; margin-right: .8rem; }
+      .diagram { flex-direction: column; }
+      .arrow { transform: rotate(90deg); line-height: 1; }
+      .branch { grid-template-columns: 1fr; }
+    }
+    @media print {
+      body { background: #fff; }
+      .hero { padding: 2rem; print-color-adjust: exact; }
+      .layout { display: block; margin: 1rem auto; }
+      nav { display: none; }
+      section, .intro-card { break-inside: avoid; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <p class="eyebrow">EnergIA Document Review Hub · Guia para iniciantes</p>
+    <h1>Fase 4 - Workflow Corporativo</h1>
+    <p>Como uma máquina de estados organiza o ciclo de vida de um documento, impede saltos inválidos e mantém a decisão de aprovação nas mãos de uma pessoa.</p>
+  </header>
+
+  <div class="layout">
+    <nav aria-label="Índice do tutorial">
+      <strong>Neste tutorial</strong>
+      <a href="#objetivo">O que mudou</a>
+      <a href="#estados">Estados e regras</a>
+      <a href="#camadas">Como a regra funciona</a>
+      <a href="#fluxo">Percorrer o workflow</a>
+      <a href="#decisao">Decisão e arquivamento</a>
+      <a href="#auditoria">Concorrência e auditoria</a>
+      <a href="#testes">Testar e conhecer limites</a>
+    </nav>
+
+    <main>
+      <div class="intro-card">
+        <p class="lead"><strong>Em uma frase:</strong> o workflow registra em que etapa operacional está o documento; regras explícitas definem o próximo estado permitido e impedem que uma automação aprove ou rejeite por conta própria.</p>
+        <p>Esta fase adiciona controle de fluxo e histórico de transições. Ela não processa PDFs, não executa análise por IA e não substitui a decisão humana.</p>
+      </div>
+
+      <section id="objetivo">
+        <h2>1. O que mudou?</h2>
+        <p>Antes, o sistema guardava principalmente o status da revisão. Um documento podia estar aguardando uma pessoa, aprovado ou rejeitado, mas o status não explicava as etapas de trabalho que acontecem antes da revisão.</p>
+        <p>Agora, cada documento também tem um <code>workflow_state</code>. Esse campo acompanha seu ciclo operacional desde a entrada até a decisão e, se aprovado, o arquivamento.</p>
+        <div class="analogy">
+          <strong>Uma comparação cotidiana</strong>
+          <p>Imagine um processo em uma empresa: o documento chega, entra em processamento, fica pronto para revisão e aguarda a decisão do responsável. A máquina de estados funciona como um quadro de etapas com regras: não dá para arquivar um documento que ainda nem foi revisado.</p>
+        </div>
+        <div class="note"><strong>Regra humana preservada:</strong> todo documento nasce com <code>status=pending_review</code> e <code>workflow_state=NEW</code>. O campo de status não significa que a revisão já começou ou terminou; aprovação e rejeição continuam dependendo de uma decisão humana explícita.</div>
+      </section>
+
+      <section id="estados">
+        <h2>2. Estados e transições permitidas</h2>
+        <div class="diagram" role="img" aria-label="Novo, em processamento, analisado e pendente de revisão; depois a decisão humana aprova ou rejeita; documentos aprovados podem ser arquivados">
+          <div class="box"><b>NEW</b><span>Documento criado</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>PROCESSING</b><span>Etapa operacional</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>ANALYZED</b><span>Pronto para revisão</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>PENDING_REVIEW</b><span>Aguardando decisão humana</span></div>
+        </div>
+        <div class="branch">
+          <div class="box"><b>Decisão humana: APPROVED</b><span>Um Admin ou Supervisor aprova; depois, o documento pode ir para ARCHIVED.</span></div>
+          <div class="box"><b>Decisão humana: REJECTED</b><span>Um Admin ou Supervisor rejeita; o estado é terminal e não pode voltar ao fluxo.</span></div>
+        </div>
+        <div class="note"><strong>Não é permitido:</strong> pular etapas, retroceder, aprovar/rejeitar pela rota genérica ou arquivar um documento que não foi aprovado.</div>
+        <h3>Status de revisão e workflow são campos diferentes</h3>
+        <table>
+          <thead><tr><th>Momento</th><th><code>status</code></th><th><code>workflow_state</code></th></tr></thead>
+          <tbody>
+            <tr><td>Documento recém-criado</td><td><code>pending_review</code></td><td><code>NEW</code></td></tr>
+            <tr><td>Processamento e preparação</td><td><code>pending_review</code></td><td><code>PROCESSING</code>, <code>ANALYZED</code> ou <code>PENDING_REVIEW</code></td></tr>
+            <tr><td>Aprovado por pessoa</td><td><code>approved</code></td><td><code>APPROVED</code></td></tr>
+            <tr><td>Rejeitado por pessoa</td><td><code>rejected</code></td><td><code>REJECTED</code></td></tr>
+            <tr><td>Aprovado e arquivado</td><td><code>approved</code></td><td><code>ARCHIVED</code></td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="camadas">
+        <h2>3. Como a regra funciona dentro do projeto?</h2>
+        <div class="diagram" role="img" aria-label="A API valida o pedido, o serviço aplica as regras do workflow e o repositório atualiza estado e auditoria no PostgreSQL">
+          <div class="box"><b>FastAPI + Pydantic</b><span>Valida o formato do pedido e o estado escolhido</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>DocumentService</b><span>Decide se a transição é permitida</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>DocumentRepository</b><span>Atualiza o banco e grava auditoria</span></div>
+        </div>
+        <p>A API recebe o estado de destino, representado pelo enum <code>WorkflowState</code>. O serviço verifica a regra de negócio, como permitir somente <code>NEW</code> → <code>PROCESSING</code>. O repositório faz a alteração condicional no PostgreSQL e grava o evento de auditoria na mesma transação.</p>
+        <p>Essa separação mantém validação HTTP na API, decisões no serviço e SQL no repositório. A migração Alembic adiciona a coluna, a restrição de valores e o índice, além de mapear documentos existentes para um estado coerente com seu status.</p>
+      </section>
+
+      <section id="fluxo">
+        <h2>4. Percorrer o workflow pela API</h2>
+        <p>Use uma conta autenticada no Swagger em <code>http://127.0.0.1:8000/docs</code>. Se ainda não iniciou a aplicação ou não tem uma conta, siga as instruções de execução do <a href="../../README.md">README</a> e o tutorial de <a href="03-tutorial-seguranca-governanca.html">Segurança e Governança</a>.</p>
+        <h3>Criar um documento</h3>
+        <p>Envie metadados para <code>POST /documents</code>. O documento nasce em <code>NEW</code>; não é possível escolher o estado inicial pelo pedido:</p>
+        <pre><code>{
+  "title": "Contrato de fornecimento 2027",
+  "document_type": "contract"
+}</code></pre>
+        <h3>Avançar uma etapa por chamada</h3>
+        <p>Envie o próximo estado para <code>POST /documents/{document_id}/workflow/transitions</code>. Faça uma chamada por etapa, nesta ordem:</p>
+        <ol class="steps">
+          <li><code>{"target_state": "PROCESSING"}</code></li>
+          <li><code>{"target_state": "ANALYZED"}</code></li>
+          <li><code>{"target_state": "PENDING_REVIEW"}</code></li>
+        </ol>
+        <p>Todos os perfis autenticados podem avançar essas etapas. Consulte <code>GET /documents/{document_id}</code> para ver o estado atual, ou use <code>GET /documents?workflow_state=PROCESSING</code> para filtrar a lista.</p>
+        <p>Durante essas etapas, o status continua <code>pending_review</code>. Nesta fase, os estados representam o workflow corporativo; não há ainda processamento automático nem análise de conteúdo.</p>
+      </section>
+
+      <section id="decisao">
+        <h2>5. Decisão humana e arquivamento</h2>
+        <p>Quando o documento chega a <code>PENDING_REVIEW</code>, Admin ou Supervisor registra uma decisão explícita em <code>POST /documents/{document_id}/review</code>. O corpo contém a decisão e um comentário opcional; a identidade do revisor vem da conta autenticada.</p>
+        <pre><code>{
+  "approved": true,
+  "comments": "Conferência manual concluída."
+}</code></pre>
+        <p>Para rejeitar, envie <code>"approved": false</code>. A revisão altera tanto o status quanto o estado do workflow: aprovação resulta em <code>approved</code>/<code>APPROVED</code>, e rejeição em <code>rejected</code>/<code>REJECTED</code>.</p>
+        <p>Somente Admin ou Supervisor podem arquivar um documento aprovado, usando a rota de transição normal:</p>
+        <pre><code>POST /documents/{document_id}/workflow/transitions
+
+{"target_state": "ARCHIVED"}</code></pre>
+        <p>Depois de arquivar, o <code>workflow_state</code> é <code>ARCHIVED</code>, mas o <code>status</code> continua <code>approved</code>. Rejeitados e arquivados são estados terminais.</p>
+        <div class="warning"><strong>Não há aprovação automática:</strong> chamar a rota genérica com <code>APPROVED</code> ou <code>REJECTED</code> é inválido. Essas decisões só podem ser registradas pelo endpoint de revisão humana, após a etapa <code>PENDING_REVIEW</code>.</div>
+      </section>
+
+      <section id="auditoria">
+        <h2>6. Concorrência, erros e trilha de auditoria</h2>
+        <p>Uma transição válida gera o evento <code>workflow_transitioned</code> em <code>audit_logs</code>, com usuário responsável, documento, estado anterior e destino. A atualização e o evento são confirmados juntos: se a transição falhar, ela não deixa um evento de sucesso.</p>
+        <p>O repositório atualiza a linha somente se ela ainda estiver no estado esperado. Se duas chamadas tentarem avançar o mesmo documento ao mesmo tempo, apenas a primeira pode vencer; a outra recebe <code>409 Conflict</code>. Assim, um pedido atrasado não sobrescreve o estado mais recente.</p>
+        <table>
+          <thead><tr><th>Resposta</th><th>Exemplo</th></tr></thead>
+          <tbody>
+            <tr><td><code>401</code></td><td>Token ausente ou inválido.</td></tr>
+            <tr><td><code>403</code></td><td>Analista tenta arquivar ou registrar uma decisão humana.</td></tr>
+            <tr><td><code>404</code></td><td>Identificador do documento não existe.</td></tr>
+            <tr><td><code>409</code></td><td>Salto, retrocesso, estado terminal, revisão fora de etapa ou transição concorrente.</td></tr>
+            <tr><td><code>422</code></td><td>Pedido malformado ou nome de estado não reconhecido.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="testes">
+        <h2>7. Testar e conhecer os limites</h2>
+        <p>Experimente criar um documento e avance-o uma etapa por vez. Confirme que uma tentativa de saltar de <code>NEW</code> diretamente para <code>ANALYZED</code> retorna <code>409</code>, e que uma decisão em <code>/review</code> antes de <code>PENDING_REVIEW</code> também é recusada.</p>
+        <p>A suíte automatizada cobre caminhos válidos e inválidos, estados terminais, permissões e concorrência. Para executá-la, configure o banco de testes dedicado e rode:</p>
+        <pre><code>python -m pytest</code></pre>
+        <div class="warning"><strong>Limite desta fase:</strong> <code>PROCESSING</code> e <code>ANALYZED</code> são avançados manualmente. Extração de texto, OCR, análise por IA e integração automática com um worker pertencem a fases posteriores; esses processos não aprovam nem rejeitam documentos.</div>
+        <p>Consulte também o <a href="../../README.md">README para o fluxo completo</a>, o <a href="../../CONTEXT.md">contexto arquitetural</a> e o <a href="../../CRONOGRAMA.md">roadmap do projeto</a>.</p>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <p>Guia da Fase 4 do EnergIA Document Review Hub. Para autenticação, perfis e auditoria, consulte o <a href="03-tutorial-seguranca-governanca.html">tutorial da Fase 3</a>.</p>
+  </footer>
+</body>
+</html>

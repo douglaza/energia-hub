@@ -268,12 +268,13 @@ Content-Type: application/json
 
       <section id="auditoria">
         <h2>6. Identidade de revisão e trilha de auditoria</h2>
-        <p>O corpo de <code>POST /documents/{id}/review</code> contém somente decisão e comentário. Não existe campo <code>reviewer</code> de entrada: o serviço deriva username e ID do usuário autenticado, e o repositório grava decisão, histórico e evento na mesma transação PostgreSQL.</p>
+        <p>Antes de pedir revisão, o workflow deve percorrer <code>NEW</code> → <code>PROCESSING</code> → <code>ANALYZED</code> → <code>PENDING_REVIEW</code>, uma chamada por etapa em <code>POST /documents/{id}/workflow/transitions</code>. Todos os perfis autenticados podem avançar essas etapas; somente Admin/Supervisor podem arquivar um documento aprovado. O status de revisão continua <code>pending_review</code> durante o processamento. Pular etapas, retroceder ou definir <code>APPROVED</code>/<code>REJECTED</code> por essa rota não é permitido.</p>
+        <p>Quando o workflow está em <code>PENDING_REVIEW</code>, o corpo de <code>POST /documents/{id}/review</code> contém somente decisão e comentário. Não existe campo <code>reviewer</code> de entrada: o serviço deriva username e ID do usuário autenticado, e o repositório grava decisão, histórico e evento na mesma transação PostgreSQL.</p>
         <pre><code>{
   "approved": true,
   "comments": "Conferência manual concluída."
 }</code></pre>
-        <p>A tabela <code>audit_logs</code> registra, entre outros, <code>document_created</code>, <code>document_uploaded</code>, <code>login_succeeded</code>, <code>login_failed</code>, <code>refresh_token_rotated</code>, <code>review_approved</code>, <code>review_rejected</code> e <code>user_created</code>. Não registra senha, token nem conteúdo do PDF. Eventos de análise só existirão quando a análise for implementada.</p>
+        <p>A tabela <code>audit_logs</code> registra, entre outros, <code>document_created</code>, <code>document_uploaded</code>, <code>workflow_transitioned</code>, <code>login_succeeded</code>, <code>login_failed</code>, <code>refresh_token_rotated</code>, <code>review_approved</code>, <code>review_rejected</code> e <code>user_created</code>. Não registra senha, token nem conteúdo do PDF. Eventos de análise só existirão quando a análise for implementada.</p>
         <p>Admin e Supervisor consultam <code>GET /audit-logs</code>, com filtros opcionais <code>event_type</code> e paginação por <code>offset</code>/<code>limit</code>. Analista não pode consultar a trilha.</p>
         <div class="note"><strong>Governança:</strong> auditoria registra quem fez uma ação e quando. Ela não transforma análise automática em aprovação; toda decisão de revisão continua explícita e humana.</div>
       </section>

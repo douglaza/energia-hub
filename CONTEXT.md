@@ -13,7 +13,7 @@ Não há processamento por IA, OCR, extração de conteúdo, análise regulatór
 - `app/api/auth_routes.py`: endpoints `/login`, `/refresh` e `/audit-logs`.
 - `app/api/dependencies.py`: injeta sessão por requisição, resolve usuário pelo access token e aplica dependências de autorização por perfil.
 - `app/domain/schemas.py`: schemas Pydantic v2, enums, validação e formatos de entrada/saída. `HumanReview` não aceita um nome de revisor enviado pelo cliente.
-- `app/domain/models.py`: modelos ORM de `Document`, `Review`, `User`, `RefreshToken` e `AuditLog`.
+- `app/domain/models.py`: modelos ORM de `Document` (com status de revisão e estado de workflow separados), `Review`, `User`, `RefreshToken` e `AuditLog`.
 - `app/core/security.py`: hash/validação de senha, normalização de username e validação de `JWT_SECRET_KEY`.
 - `app/core/config.py`: configurações via `pydantic-settings` e `.env`, incluindo segredo JWT e durações dos tokens.
 - `app/core/database.py`: configuração da engine PostgreSQL/psycopg e sessões SQLAlchemy.
@@ -51,17 +51,19 @@ Repositórios (SQLAlchemy / consultas SQL)
 - Endpoints de documentos exigem `Authorization: Bearer <access_token>`. Usuários e perfil são resolvidos no banco; payloads não definem identidade.
 - Admin acessa todos os recursos da API; Supervisor consulta documentos, decide revisões e consulta auditoria; Analista cadastra/consulta documentos, sem decidir revisões nem consultar auditoria.
 - Contas são criadas pela CLI, sem endpoint público de registro. O comando de criação registra `user_created`.
-- `/audit-logs` é acessível a Admin e Supervisor; registra `document_created`, `document_uploaded`, eventos de autenticação/refresh e `review_approved`/`review_rejected`. Conteúdo de documentos, senhas e tokens não são incluídos nos eventos.
+- `/audit-logs` é acessível a Admin e Supervisor; registra `document_created`, `document_uploaded`, `workflow_transitioned`, eventos de autenticação/refresh e `review_approved`/`review_rejected`. Conteúdo de documentos, senhas e tokens não são incluídos nos eventos.
 
-## Fluxo principal e invariantes
+## Workflow, fluxo principal e invariantes
 
-1. `POST /documents` e `POST /documents/upload` exigem autenticação e criam todo documento como `pending_review`.
-2. Upload aceita PDF com extensão adequada, assinatura inicial `%PDF-`, conteúdo não vazio e até `MAX_UPLOAD_BYTES` (10 MiB por padrão). É validação básica, não inspeção integral nem antivírus. O arquivo usa nome interno aleatório; metadados são persistidos.
-3. Consultas e downloads não mudam status. A autorização de documento é a mesma para os três perfis autenticados.
-4. `POST /documents/{id}/review` aceita `approved` booleano estrito e comentário opcional. Somente Admin/Supervisor podem chamar. O username e o ID do revisor vêm do usuário autenticado; serviço aplica as regras e o repositório grava status, histórico e auditoria na mesma transação.
-5. Os status válidos são `pending_review`, `approved` e `rejected`. Uma decisão repetida ou concorrente não sobrescreve a primeira. Reabertura/versionamento não fazem parte do escopo atual.
-6. Documentos sempre nascem pendentes; automação nunca aprova. Eventos futuros de análise, como `analysis_requested`, só devem surgir quando uma análise for implementada e não podem substituir a decisão humana.
-7. PostgreSQL e uploads persistem em volumes Docker. Um backup deve incluir banco e volume de arquivos; banco e filesystem não compartilham uma transação distribuída.
+1. `POST /documents` e `POST /documents/upload` exigem autenticação. Documento novo nasce com `status=pending_review` e `workflow_state=NEW`; status de revisão e workflow são campos distintos.
+2. Estados permitidos: `NEW` → `PROCESSING` → `ANALYZED` → `PENDING_REVIEW` → `APPROVED` → `ARCHIVED`, com `REJECTED` como resultado alternativo da revisão. `REJECTED` e `ARCHIVED` são terminais.
+3. `POST /documents/{id}/workflow/transitions` avança apenas uma transição adjacente. Todos os perfis autenticados podem avançar até `PENDING_REVIEW`; Admin/Supervisor podem arquivar um documento aprovado. O endpoint não pode definir `APPROVED` ou `REJECTED`.
+4. Somente `POST /documents/{id}/review`, acessível a Admin/Supervisor, muda `PENDING_REVIEW` para `APPROVED` ou `REJECTED`. A decisão precisa ser explícita; o endpoint genérico de workflow nunca aprova nem rejeita.
+5. O revisor vem do usuário autenticado. O serviço valida as regras e o repositório grava mudança de estado/status e evento de auditoria na mesma transação. Atualizações condicionais impedem transições inválidas por corrida; uma concorrente recebe `409`.
+6. Os status válidos continuam `pending_review`, `approved` e `rejected`. Em processamento e análise, `status` continua `pending_review`; aprovação/rejeição humana atualiza também o estado do workflow. Ao arquivar, `status` continua `approved`.
+7. Filtros de listagem podem usar `status` e `workflow_state`. Eventos `workflow_transitioned` preservam estado anterior e destino em `audit_logs`.
+8. Upload aceita PDF com extensão adequada, assinatura inicial `%PDF-`, conteúdo não vazio e até `MAX_UPLOAD_BYTES` (10 MiB por padrão). É validação básica, não inspeção integral nem antivírus. O arquivo usa nome interno aleatório; metadados são persistidos.
+9. Consultas e downloads não mudam status ou workflow. PostgreSQL e uploads persistem em volumes Docker; um backup deve incluir banco e volume de arquivos, que não compartilham transação distribuída.
 
 ## Ferramentas e execução
 
@@ -104,7 +106,8 @@ Para executar Uvicorn no host, suba só `postgres` com `docker compose up -d pos
 | GET | `/documents` | Autenticado; listar com filtro e paginação |
 | GET | `/documents/{document_id}` | Autenticado; consultar documento |
 | GET | `/documents/{document_id}/file` | Autenticado; baixar PDF |
+| POST | `/documents/{document_id}/workflow/transitions` | Autenticado; avançar etapa permitida |
 | POST | `/documents/{document_id}/review` | Admin/Supervisor; decisão humana explícita |
 | GET | `/documents/{document_id}/reviews` | Autenticado; histórico da revisão |
 
-Mais detalhes de uso estão no `README.md`; o tutorial de segurança está em `data/tutorials/03-tutorial-seguranca-governanca.html` e as fases futuras em `CRONOGRAMA.md`.
+Mais detalhes de uso estão no `README.md`; os tutoriais de segurança e workflow estão em `data/tutorials/03-tutorial-seguranca-governanca.html` e `data/tutorials/04-tutorial-workflow-corporativo.html`; as fases futuras estão em `CRONOGRAMA.md`.

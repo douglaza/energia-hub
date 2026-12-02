@@ -43,15 +43,19 @@ Este roadmap prioriza fundamentos de engenharia antes de IA: persistência, segu
 
 **Aceite:** identidade do revisor derivada da sessão autenticada; permissões por perfil testadas; eventos de auditoria consultáveis e sem conteúdo sensível desnecessário. Eventos de análise serão adicionados na fase que implementar análise.
 
-## Fase 4 — Workflow Corporativo (State Machine)
+## Fase 4 — Workflow Corporativo (State Machine) (concluída)
 
 **Objetivo:** explicitar estados e transições válidas do processamento e da revisão.
 
-**Implementar:**
+**Entregue:**
 
-- Estados do workflow: `NEW → PROCESSING → ANALYZED → PENDING_REVIEW → APPROVED → ARCHIVED`, com `REJECTED` como resultado alternativo da revisão.
-- Regras de transição explícitas; por exemplo, `APPROVED` não pode voltar para `NEW`.
-- Testes para transições válidas, inválidas e concorrentes.
+- Campo `workflow_state` independente de `status`, API de transição e filtro na listagem.
+- Estados `NEW → PROCESSING → ANALYZED → PENDING_REVIEW → APPROVED → ARCHIVED`; `REJECTED` é resultado alternativo da revisão.
+- Transições sequenciais e condicionais: sem saltos ou regressões; `REJECTED` e `ARCHIVED` são terminais.
+- Somente a revisão humana explícita muda `PENDING_REVIEW` para `APPROVED` ou `REJECTED`; somente Admin/Supervisor arquivam.
+- Evento de auditoria `workflow_transitioned` grava estado anterior e destino na mesma transação da mudança.
+- Migração Alembic preenche documentos existentes a partir do status atual; documentos novos começam com status `pending_review` e workflow `NEW`.
+- Testes para fluxo válido, estados inválidos/terminais, permissões e transições concorrentes.
 
 **Nota de modelagem:** manter o estado do workflow separado da decisão humana do documento. O documento continua nascendo com status `pending_review`; `NEW` representa o estado inicial do processo, não uma aprovação nem substituição desse status. Somente uma decisão humana explícita pode aprovar ou rejeitar.
 
@@ -150,7 +154,7 @@ class AnalysisResult(BaseModel):
 1. ✅ Fase 1 — MVP
 2. ✅ Fase 2 — PostgreSQL + Alembic + Docker
 3. ✅ Fase 3 — OAuth2 + JWT + RBAC + Auditoria
-4. Fase 4 — Workflow Corporativo (State Machine)
+4. ✅ Fase 4 — Workflow Corporativo (State Machine)
 5. Fase 5 — IA Generativa (Structured Output)
 6. Fase 6 — Tool Calling
 7. Fase 7 — RAG com pgvector

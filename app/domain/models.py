@@ -11,11 +11,19 @@ def utc_now():
 
 class Document(Base):
     __tablename__ = "documents"
-    __table_args__ = (CheckConstraint("status IN ('pending_review', 'approved', 'rejected')"),)
+    __table_args__ = (
+        CheckConstraint("status IN ('pending_review', 'approved', 'rejected')"),
+        CheckConstraint(
+            "workflow_state IN ('NEW', 'PROCESSING', 'ANALYZED', "
+            "'PENDING_REVIEW', 'APPROVED', 'ARCHIVED', 'REJECTED')",
+            name="ck_documents_workflow_state",
+        ),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(200))
     document_type: Mapped[str] = mapped_column(String(40))
     status: Mapped[str] = mapped_column(String(30), default="pending_review", index=True)
+    workflow_state: Mapped[str] = mapped_column(String(30), default="NEW", index=True)
     original_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
     storage_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

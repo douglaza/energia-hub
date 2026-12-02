@@ -9,6 +9,7 @@ Python 3.11+, verificado com Python 3.13. PostgreSQL persiste os dados, Alembic 
 - [Tutorial didático da Fase 1 - MVP local](data/tutorials/01-tutorial-mvp-local.html): visão geral da arquitetura e das tecnologias, com exemplos para iniciantes.
 - [Tutorial didático da Fase 2 - PostgreSQL, Alembic e Docker](data/tutorials/02-tutorial-postgresql-alembic-docker.html): explica a persistência corporativa e as formas de executar a API.
 - [Tutorial didático da Fase 3 - Segurança e Governança](data/tutorials/03-tutorial-seguranca-governanca.html): explica login, JWT, refresh, perfis, auditoria e provisionamento de usuários.
+- [Tutorial didático da Fase 4 - Workflow Corporativo](data/tutorials/04-tutorial-workflow-corporativo.html): explica a máquina de estados, transições válidas, revisão humana e auditoria.
 - [Contexto do projeto](CONTEXT.md): responsabilidades dos componentes, invariantes e orientações para futuras mudanças.
 
 ## Execução rápida
@@ -50,9 +51,17 @@ O `.env` fornece `DATABASE_URL` com host `localhost` e `JWT_SECRET_KEY` para a a
 
 ## Fluxo de ponta a ponta pelo Swagger
 
-1. Em `POST /documents/upload`, clique em **Try it out**, informe título, selecione tipo e um PDF; clique em **Execute**. Anote o `id` retornado. O status será `pending_review`.
-2. Em `GET /documents/{document_id}/file`, consulte o arquivo enviado e confira o conteúdo manualmente.
-3. Use **Authorize** no Swagger com usuário e senha provisionados pela CLI. Em `POST /documents/{document_id}/review`, envie o `id` e a decisão:
+1. Use **Authorize** no Swagger com usuário e senha provisionados pela CLI.
+2. Em `POST /documents/upload`, informe título, tipo e PDF. O documento nasce com `status=pending_review` e `workflow_state=NEW`.
+3. Avance o workflow uma etapa por vez pelo endpoint `POST /documents/{document_id}/workflow/transitions`, enviando o próximo estado:
+
+```json
+{"target_state": "PROCESSING"}
+```
+
+Faça três chamadas sequenciais: primeiro `PROCESSING`, depois `ANALYZED` e, por fim, `PENDING_REVIEW`. O `status` continua `pending_review` nessas etapas; `workflow_state` representa o andamento do processo. O estado pode ser consultado em `GET /documents/{document_id}` ou filtrado em `GET /documents?workflow_state=...`.
+4. Em `GET /documents/{document_id}/file`, consulte o arquivo enviado e confira o conteúdo manualmente.
+5. Quando o estado chegar a `PENDING_REVIEW`, um Admin ou Supervisor registra a decisão em `POST /documents/{document_id}/review`:
 
 ```json
 {
@@ -61,10 +70,11 @@ O `.env` fornece `DATABASE_URL` com host `localhost` e `JWT_SECRET_KEY` para a a
 }
 ```
 
-4. Consulte `GET /documents/{document_id}` e `GET /documents/{document_id}/reviews`: o documento fica `approved` e a decisão está registrada com data UTC, identidade autenticada do revisor e comentários.
-5. Pare e inicie o processo novamente: documento, arquivo e histórico permanecem.
+6. Consulte `GET /documents/{document_id}` e `GET /documents/{document_id}/reviews`: `status` e `workflow_state` passam para `approved` e `APPROVED`, com identidade autenticada do revisor e comentários.
+7. Opcionalmente, Admin ou Supervisor pode enviar `{"target_state":"ARCHIVED"}` para `POST /documents/{document_id}/workflow/transitions`. O workflow fica `ARCHIVED`; o status de revisão permanece `approved`.
+8. Pare e inicie o processo novamente: documento, arquivo e histórico permanecem.
 
-Para rejeitar, envie `"approved": false`: status `rejected`. A decisão é definitiva neste MVP; uma segunda tentativa retorna **409**, sem sobrescrever o histórico. Reabertura/versionamento serão uma evolução posterior.
+Para rejeitar, envie `"approved": false` na etapa 5: status `rejected` e workflow `REJECTED`. `APPROVED` e `REJECTED` não podem ser definidos pelo endpoint genérico de transição; exigem uma decisão humana explícita. `REJECTED` e `ARCHIVED` são estados terminais. Uma revisão repetida retorna **409**, sem sobrescrever o histórico.
 
 ### Cadastro sem arquivo
 
@@ -86,9 +96,10 @@ Tipos: `contract`, `technical_report`, `service_order`, `regulatory_opinion`, `c
 | GET | `/audit-logs` | Consulta paginada; Admin e Supervisor |
 | POST | `/documents` | Cadastro de metadados; 201 |
 | POST | `/documents/upload` | Upload multipart de PDF; 201 |
-| GET | `/documents` | Lista, filtro `status`, `offset` e `limit` (1–100) |
+| GET | `/documents` | Lista, filtros `status`/`workflow_state`, `offset` e `limit` (1–100) |
 | GET | `/documents/{id}` | Consulta individual |
 | GET | `/documents/{id}/file` | Download do PDF |
+| POST | `/documents/{id}/workflow/transitions` | Avança uma transição válida do workflow |
 | POST | `/documents/{id}/review` | Aprovação/rejeição explícita |
 | GET | `/documents/{id}/reviews` | Histórico da decisão |
 
@@ -98,13 +109,19 @@ Tipos: `contract`, `technical_report`, `service_order`, `regulatory_opinion`, `c
 2. **Fazer login:** `POST /login` recebe `username` e `password` como formulário `application/x-www-form-urlencoded` (OAuth2 Password Flow). No Swagger, use **Authorize** e informe as credenciais provisionadas. A resposta contém `access_token`, `refresh_token` e `token_type`.
 3. **Acessar a API:** envie `Authorization: Bearer <access_token>`. O Swagger gerencia esse header depois do Authorize. Todas as rotas de documentos exigem autenticação; `/health` e `/login` são públicos. `/refresh` não exige access token, mas exige um refresh token válido.
 4. **Renovar a sessão:** o access token expira em 15 minutos. Envie o refresh token atual em `POST /refresh` como JSON (`{"refresh_token":"..."}`). A API devolve uma nova dupla de tokens e revoga o refresh anterior, que não pode ser reutilizado. Refresh tokens expiram em 7 dias.
-5. **Identidade e permissões:** o revisor é identificado pelo usuário autenticado, nunca por um campo `reviewer` enviado pelo cliente. Admin pode acessar os recursos da API; Supervisor consulta documentos, decide revisões e consulta auditoria; Analista pode cadastrar/consultar documentos, mas não decidir nem consultar auditoria. O provisionamento de contas permanece restrito à CLI.
+5. **Identidade e permissões:** o revisor é identificado pelo usuário autenticado, nunca por um campo `reviewer` enviado pelo cliente. Admin e Supervisor podem decidir revisões e arquivar documentos aprovados. Todos os perfis autenticados podem avançar as etapas `NEW` → `PROCESSING` → `ANALYZED` → `PENDING_REVIEW`; apenas Admin/Supervisor podem consultar auditoria. Analista pode cadastrar/consultar documentos, mas não aprovar, rejeitar, arquivar nem consultar auditoria. O provisionamento de contas permanece restrito à CLI.
+
+## Workflow Corporativo
+
+O workflow é separado do status de revisão. Um documento novo tem `status=pending_review` e `workflow_state=NEW`; a primeira condição mantém a regra HITL, enquanto a segunda representa o estágio do processo. `POST /documents/{id}/workflow/transitions` aceita apenas o próximo estado permitido: `NEW` → `PROCESSING` → `ANALYZED` → `PENDING_REVIEW`. Todos os perfis autenticados podem avançar essas etapas; não é possível pular nem retroceder.
+
+Somente `POST /documents/{id}/review` pode levar `PENDING_REVIEW` a `APPROVED` ou `REJECTED`, gravando decisão, histórico e auditoria atomicamente. Um documento aprovado pode avançar para `ARCHIVED` por Admin ou Supervisor; rejeitado e arquivado são terminais. Transições válidas ficam registradas como `workflow_transitioned` em `audit_logs`.
 
 `JWT_SECRET_KEY` deve ser um segredo aleatório com pelo menos 32 caracteres. Gere-o com `openssl rand -hex 32`, coloque o valor no `.env` e nunca o versione. O fluxo de senha local é adequado ao ambiente de desenvolvimento deste projeto; produção deve usar TLS, gestão de segredos e um provedor OIDC como Azure AD ou Keycloak.
 
-O endpoint `GET /audit-logs` é restrito a Admin e Supervisor e aceita `event_type`, `offset` e `limit`. Upload/criação, autenticação, rotação de refresh e decisões humanas geram eventos sem incluir senha, token ou conteúdo do documento.
+O endpoint `GET /audit-logs` é restrito a Admin e Supervisor e aceita `event_type`, `offset` e `limit`. Upload/criação, autenticação, rotação de refresh, transições de workflow e decisões humanas geram eventos sem incluir senha, token ou conteúdo do documento.
 
-Erros: **401** credencial ausente/inválida ou refresh já utilizado, **403** perfil sem permissão, **404** documento/arquivo inexistente, **409** decisão já registrada, **413** upload acima do limite, **415** extensão/assinatura inadequada, **422** dados inválidos ou arquivo vazio. Falhas inesperadas de infraestrutura retornam 500 e devem ser diagnosticadas no terminal. Não há retentativa automática.
+Erros: **401** credencial ausente/inválida ou refresh já utilizado, **403** perfil sem permissão, **404** documento/arquivo inexistente, **409** decisão já registrada ou transição inválida/concorrente, **413** upload acima do limite, **415** extensão/assinatura inadequada, **422** dados inválidos ou arquivo vazio. Falhas inesperadas de infraestrutura retornam 500 e devem ser diagnosticadas no terminal. Não há retentativa automática.
 
 ## Testes
 
@@ -120,7 +137,7 @@ python -m pytest
 
 No Windows PowerShell, ative o ambiente com `.venv\Scripts\Activate.ps1`. As migrações são aplicadas automaticamente ao banco de teste antes da suíte; cada teste limpa os registros no banco dedicado e usa diretório temporário para uploads. Nunca configure `TEST_DATABASE_URL` para apontar ao banco de desenvolvimento.
 
-Os testes cobrem autenticação, rotação de refresh tokens, permissões por perfil, identidade do revisor, auditoria atômica, HITL, validação estrita da decisão, proteção contra sobrescrita e decisões concorrentes no PostgreSQL, persistência ao reiniciar, upload/download, filtros, uploads inválidos e OpenAPI. `requirements.txt` fixa dependências diretas; `requirements-lock.txt` registra o ambiente completo.
+Os testes cobrem autenticação, rotação de refresh tokens, permissões por perfil, identidade do revisor, auditoria atômica, transições válidas/inválidas e concorrentes, estados terminais, HITL, proteção contra sobrescrita, persistência ao reiniciar, upload/download, filtros, uploads inválidos e OpenAPI. `requirements.txt` fixa dependências diretas; `requirements-lock.txt` registra o ambiente completo.
 
 ## Estrutura
 

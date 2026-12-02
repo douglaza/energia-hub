@@ -14,11 +14,19 @@ python -m alembic upgrade head
 - `a2401c5057dc_initial_document_review_schema`: documentos e revisões humanas.
 - `3c4a8f2d91b7_security_governance`: usuários/perfis, refresh tokens, auditoria
   e vínculo opcional entre uma revisão existente e o usuário autenticado.
+- `8d21f6c4a790_add_document_workflow_state`: estado de workflow nos documentos
+  e validação dos estados permitidos.
 
 A migração de Segurança e Governança cria as tabelas `users`, `refresh_tokens`
 e `audit_logs`, além de adicionar `reviews.reviewer_user_id`. Revisões históricas
 mantêm o nome registrado originalmente e ficam com `reviewer_user_id` nulo;
 decisões novas guardam a identidade autenticada.
+
+A migração de workflow adiciona `documents.workflow_state` e seu índice e
+constraint. Registros existentes são preenchidos de acordo com o status atual:
+`pending_review` vira `PENDING_REVIEW`, `approved` vira `APPROVED` e `rejected`
+vira `REJECTED`. Documentos criados após a migração começam em `NEW`, mantendo
+o status de revisão `pending_review`.
 
 ## Criar uma migração
 
@@ -37,4 +45,5 @@ testes; nunca configure `TEST_DATABASE_URL` para o banco de desenvolvimento.
 Veja [CONTEXT.md](../CONTEXT.md) para os invariantes arquiteturais e o
 [tutorial da Fase 3](../data/tutorials/03-tutorial-seguranca-governanca.html)
 para configurar autenticação, provisionar o primeiro usuário e testar os
-perfis.
+perfis. O [README principal](../README.md) explica a sequência de transições e
+como a revisão humana conclui o workflow.

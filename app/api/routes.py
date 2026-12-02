@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Reques
 from fastapi.responses import FileResponse
 from app.api.dependencies import get_current_user, get_document_service, require_roles
 from app.domain.models import User
-from app.domain.schemas import DocumentCreate, DocumentResponse, DocumentStatus, DocumentType, HumanReview, ReviewResponse, UserRole
+from app.domain.schemas import DocumentCreate, DocumentResponse, DocumentStatus, DocumentType, HumanReview, ReviewResponse, UserRole, WorkflowState, WorkflowTransitionRequest
 from app.services.document_service import DocumentService
 
 router = APIRouter(prefix="/documents", tags=["Documentos"])
@@ -68,12 +68,18 @@ async def upload_document(
 @router.get("", response_model=list[DocumentResponse])
 def list_documents(
     status: DocumentStatus | None = None,
+    workflow_state: WorkflowState | None = None,
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=100),
     _: User = Depends(get_current_user),
     service: DocumentService = Depends(get_document_service),
 ):
-    return service.repository.list(status.value if status is not None else None, offset, limit)
+    return service.list(
+        status.value if status is not None else None,
+        workflow_state.value if workflow_state is not None else None,
+        offset,
+        limit,
+    )
 
 
 @router.get("/{document_id}", response_model=DocumentResponse)
@@ -99,6 +105,16 @@ def download_document(
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Arquivo não encontrado no armazenamento.")
     return FileResponse(path, media_type="application/pdf", filename=document.original_filename)
+
+
+@router.post("/{document_id}/workflow/transitions", response_model=DocumentResponse)
+def transition_document_workflow(
+    document_id: int,
+    payload: WorkflowTransitionRequest,
+    user: User = Depends(get_current_user),
+    service: DocumentService = Depends(get_document_service),
+):
+    return service.transition_workflow(document_id, payload.target_state, user)
 
 
 @router.post("/{document_id}/review", response_model=DocumentResponse)

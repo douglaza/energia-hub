@@ -95,7 +95,15 @@ def user_token_factory(client):
 def document(client):
     response = client.post('/documents', json={'title': 'Contrato Cemig 2027', 'document_type': 'contract'})
     assert response.status_code == 201
-    return response.json()
+    document = response.json()
+    for target_state in ("PROCESSING", "ANALYZED", "PENDING_REVIEW"):
+        response = client.post(
+            f"/documents/{document['id']}/workflow/transitions",
+            json={"target_state": target_state},
+        )
+        assert response.status_code == 200
+        document = response.json()
+    return document
 
 
 @pytest.fixture

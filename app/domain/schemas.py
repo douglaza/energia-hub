@@ -17,6 +17,16 @@ class DocumentStatus(str, Enum):
     rejected = "rejected"
 
 
+class WorkflowState(str, Enum):
+    NEW = "NEW"
+    PROCESSING = "PROCESSING"
+    ANALYZED = "ANALYZED"
+    PENDING_REVIEW = "PENDING_REVIEW"
+    APPROVED = "APPROVED"
+    ARCHIVED = "ARCHIVED"
+    REJECTED = "REJECTED"
+
+
 class UserRole(str, Enum):
     admin = "admin"
     supervisor = "supervisor"
@@ -35,6 +45,7 @@ class DocumentResponse(BaseModel):
     title: str
     document_type: DocumentType
     status: DocumentStatus
+    workflow_state: WorkflowState
     original_filename: str | None
     created_at: datetime
 
@@ -48,6 +59,11 @@ class HumanReview(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     approved: StrictBool
     comments: str | None = Field(default=None, max_length=4000)
+
+
+class WorkflowTransitionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    target_state: WorkflowState
 
 
 class TokenResponse(BaseModel):
