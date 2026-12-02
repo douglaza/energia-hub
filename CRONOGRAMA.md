@@ -63,31 +63,34 @@ Este roadmap prioriza fundamentos de engenharia antes de IA: persistência, segu
 
 **Aceite:** transições inválidas recusadas; histórico preservado; nenhuma etapa automatizada aprova documentos.
 
-## Fase 5 — IA Generativa (Single Agent)
+## Fase 5 — IA Generativa (Single Agent) (concluída)
 
 **Objetivo:** produzir sugestões estruturadas a partir de documentos, mantendo a decisão com a pessoa revisora.
 
-**Implementar:**
+**Implementado:**
 
-- Extrair texto de PDFs com PyMuPDF ou pdfplumber; usar Tesseract quando OCR for necessário.
-- Integrar um provedor configurável, como OpenAI ou Ollama, sem LangGraph nesta fase.
-- Validar a saída com Pydantic, por exemplo:
+- Extração de texto com PyMuPDF e OCR Tesseract para páginas sem texto suficiente.
+- Provedor configurável: OpenAI ou endpoint compatível com a API OpenAI, como Ollama. LangGraph não foi incluído.
+- `POST /documents/{id}/analysis` orquestra extração, geração e validação; após resultado válido, avança `PROCESSING` para `ANALYZED`.
+- `GET /documents/{id}/analyses` consulta versões, falhas e proveniência.
+- O schema Pydantic valida os campos abaixo; `supplier` e `value` podem ser `null` quando não encontrados:
 
 ```python
 class AnalysisResult(BaseModel):
     document_type: str
-    supplier: str
-    value: float
+    supplier: str | None
+    value: float | None
     risks: list[str]
 ```
 
-- Persistir análise versionada, erros e origem do conteúdo; apresentar campos e riscos como sugestões, sem alterar a decisão humana.
+- Persistência versionada registra SHA-256 do PDF, provedor/modelo, extração, páginas OCR e erros sanitizados.
+- Sugestões não atualizam `status`: o documento continua `pending_review`; aprovação/rejeição exige revisão humana.
 
 **Estimativas anteriores preservadas:** 2–3 dias para preparação documental e 3–4 dias para extração por IA e saída estruturada.
 
 **Demonstra:** OpenAI, Ollama, Structured Output, Pydantic aplicado à IA e processamento documental.
 
-**Aceite:** saída validada e ligada à versão do documento; PDF textual e digitalizado tratados; falhas e respostas inválidas testadas; documento permanece pendente até decisão humana.
+**Aceite atendido:** saída validada e ligada ao hash/versão do documento; PDFs textuais e digitalizados tratados; falhas e respostas inválidas cobertas por testes; documento permanece pendente até decisão humana.
 
 ## Fase 6 — Tool Calling: 2–3 dias (estimativa anterior)
 
@@ -155,7 +158,7 @@ class AnalysisResult(BaseModel):
 2. ✅ Fase 2 — PostgreSQL + Alembic + Docker
 3. ✅ Fase 3 — OAuth2 + JWT + RBAC + Auditoria
 4. ✅ Fase 4 — Workflow Corporativo (State Machine)
-5. Fase 5 — IA Generativa (Structured Output)
+5. ✅ Fase 5 — IA Generativa (Structured Output)
 6. Fase 6 — Tool Calling
 7. Fase 7 — RAG com pgvector
 8. Fase 8 — Multiagentes (LangGraph)

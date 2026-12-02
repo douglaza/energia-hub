@@ -16,6 +16,8 @@ python -m alembic upgrade head
   e vínculo opcional entre uma revisão existente e o usuário autenticado.
 - `8d21f6c4a790_add_document_workflow_state`: estado de workflow nos documentos
   e validação dos estados permitidos.
+- `91f2ac7d6e40_add_versioned_document_analyses`: análises documentais versionadas,
+  proveniência do PDF, saída estruturada e falhas do processamento.
 
 A migração de Segurança e Governança cria as tabelas `users`, `refresh_tokens`
 e `audit_logs`, além de adicionar `reviews.reviewer_user_id`. Revisões históricas
@@ -27,6 +29,12 @@ constraint. Registros existentes são preenchidos de acordo com o status atual:
 `pending_review` vira `PENDING_REVIEW`, `approved` vira `APPROVED` e `rejected`
 vira `REJECTED`. Documentos criados após a migração começam em `NEW`, mantendo
 o status de revisão `pending_review`.
+
+A migração de IA cria `analyses`, associada a `documents` e com uma versão
+sequencial por documento. A tabela armazena o hash SHA-256 do PDF, provedor e
+modelo, método/páginas de OCR, resultado validado ou erro sanitizado. Constraints
+impedem versões não positivas e combinações inconsistentes entre status,
+resultado e erro. Nenhuma análise altera o status de revisão.
 
 ## Criar uma migração
 

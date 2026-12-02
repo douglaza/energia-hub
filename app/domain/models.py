@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from typing import Any
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, JSON, String, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
 
@@ -72,3 +72,39 @@ class AuditLog(Base):
     target_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     details: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+
+
+class Analysis(Base):
+    __tablename__ = "analyses"
+    __table_args__ = (
+        UniqueConstraint("document_id", "version", name="uq_analyses_document_version"),
+        CheckConstraint("version > 0", name="ck_analyses_version_positive"),
+        CheckConstraint(
+            "status IN ('processing', 'succeeded', 'failed')",
+            name="ck_analyses_status",
+        ),
+        CheckConstraint(
+            "(status = 'processing' AND result IS NULL AND error_code IS NULL "
+            "AND error_message IS NULL) OR "
+            "(status = 'succeeded' AND result IS NOT NULL AND error_code IS NULL "
+            "AND error_message IS NULL) OR "
+            "(status = 'failed' AND result IS NULL AND error_code IS NOT NULL "
+            "AND error_message IS NOT NULL)",
+            name="ck_analyses_result_status",
+        ),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    version: Mapped[int]
+    status: Mapped[str] = mapped_column(String(20))
+    source_sha256: Mapped[str] = mapped_column(String(64))
+    provider: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    extraction_method: Mapped[str] = mapped_column(String(40), default="not_started")
+    ocr_pages: Mapped[list[int]] = mapped_column(JSON, default=list)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

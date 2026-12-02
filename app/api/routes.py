@@ -2,9 +2,26 @@ from pathlib import Path
 from uuid import uuid4
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
-from app.api.dependencies import get_current_user, get_document_service, require_roles
+from app.api.dependencies import (
+    get_analysis_service,
+    get_current_user,
+    get_document_service,
+    require_roles,
+)
 from app.domain.models import User
-from app.domain.schemas import DocumentCreate, DocumentResponse, DocumentStatus, DocumentType, HumanReview, ReviewResponse, UserRole, WorkflowState, WorkflowTransitionRequest
+from app.domain.schemas import (
+    AnalysisResponse,
+    DocumentCreate,
+    DocumentResponse,
+    DocumentStatus,
+    DocumentType,
+    HumanReview,
+    ReviewResponse,
+    UserRole,
+    WorkflowState,
+    WorkflowTransitionRequest,
+)
+from app.services.analysis_service import AnalysisService
 from app.services.document_service import DocumentService
 
 router = APIRouter(prefix="/documents", tags=["Documentos"])
@@ -105,6 +122,24 @@ def download_document(
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Arquivo não encontrado no armazenamento.")
     return FileResponse(path, media_type="application/pdf", filename=document.original_filename)
+
+
+@router.post("/{document_id}/analysis", response_model=AnalysisResponse, status_code=201)
+def analyze_document(
+    document_id: int,
+    user: User = Depends(get_current_user),
+    service: AnalysisService = Depends(get_analysis_service),
+):
+    return service.analyze(document_id, user)
+
+
+@router.get("/{document_id}/analyses", response_model=list[AnalysisResponse])
+def list_document_analyses(
+    document_id: int,
+    _: User = Depends(get_current_user),
+    service: AnalysisService = Depends(get_analysis_service),
+):
+    return service.list_analyses(document_id)
 
 
 @router.post("/{document_id}/workflow/transitions", response_model=DocumentResponse)

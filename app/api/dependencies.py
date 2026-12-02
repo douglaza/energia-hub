@@ -4,11 +4,14 @@ from sqlalchemy.orm import Session
 from app.domain.models import User
 from app.domain.schemas import UserRole
 from app.repositories.audit_repository import AuditLogRepository
+from app.repositories.analysis_repository import AnalysisRepository
 from app.repositories.auth_repository import AuthRepository
 from app.repositories.document_repository import DocumentRepository
+from app.services.analysis_service import AnalysisService
 from app.services.auth_service import AuthService
 from app.services.audit_service import AuditService
 from app.services.document_service import DocumentService
+from app.services.pdf_extractor import PdfTextExtractor
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/login")
 
@@ -20,6 +23,23 @@ def get_session(request: Request):
 
 def get_document_service(session: Session = Depends(get_session)):
     return DocumentService(DocumentRepository(session, AuditLogRepository(session)))
+
+
+def get_analysis_service(request: Request, session: Session = Depends(get_session)):
+    settings = request.app.state.settings
+    audit_repository = AuditLogRepository(session)
+    return AnalysisService(
+        DocumentRepository(session, audit_repository),
+        AnalysisRepository(session, audit_repository),
+        settings.upload_dir,
+        PdfTextExtractor(
+            settings.max_analysis_pages,
+            settings.max_analysis_text_chars,
+            settings.ocr_languages,
+            settings.ocr_page_timeout_seconds,
+        ),
+        request.app.state.llm_provider,
+    )
 
 
 def get_auth_service(request: Request, session: Session = Depends(get_session)):

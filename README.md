@@ -1,6 +1,6 @@
 # EnergIA Document Review Hub — Python + PostgreSQL
 
-Plataforma local para cadastrar contratos, laudos técnicos, ordens de serviço, pareceres regulatórios e solicitações de clientes do setor elétrico. **A pessoa decide: nenhum documento é aprovado automaticamente.**
+Plataforma local para cadastrar contratos, laudos técnicos, ordens de serviço, pareceres regulatórios e solicitações de clientes do setor elétrico. A análise generativa oferece sugestões estruturadas; **a pessoa decide e nenhum documento é aprovado automaticamente**.
 
 Python 3.11+, verificado com Python 3.13. PostgreSQL persiste os dados, Alembic controla a evolução do schema e Docker Compose executa a API e o banco localmente. Não existe integração com a Energisa, Cemig ou ANEEL; os nomes nos exemplos são ilustrativos.
 
@@ -10,6 +10,7 @@ Python 3.11+, verificado com Python 3.13. PostgreSQL persiste os dados, Alembic 
 - [Tutorial didático da Fase 2 - PostgreSQL, Alembic e Docker](data/tutorials/02-tutorial-postgresql-alembic-docker.html): explica a persistência corporativa e as formas de executar a API.
 - [Tutorial didático da Fase 3 - Segurança e Governança](data/tutorials/03-tutorial-seguranca-governanca.html): explica login, JWT, refresh, perfis, auditoria e provisionamento de usuários.
 - [Tutorial didático da Fase 4 - Workflow Corporativo](data/tutorials/04-tutorial-workflow-corporativo.html): explica a máquina de estados, transições válidas, revisão humana e auditoria.
+- [Tutorial didático da Fase 5 - IA Generativa](data/tutorials/05-tutorial-ia-generativa.html): mostra como instalar e configurar OpenAI ou Ollama, analisar um PDF e interpretar resultados e falhas.
 - [Contexto do projeto](CONTEXT.md): responsabilidades dos componentes, invariantes e orientações para futuras mudanças.
 
 ## Execução rápida
@@ -27,7 +28,7 @@ docker compose exec api python -m app.cli create-user --username admin --role ad
 
 O Compose aguarda o PostgreSQL ficar saudável, executa `alembic upgrade head` dentro do container da API e inicia o Uvicorn. **Não é necessário iniciar outro `uvicorn` no host** nesse modo. Abra **http://127.0.0.1:8000/docs** para operar pelo Swagger, ou `/redoc` para ler a documentação. `GET /health` verifica se o processo responde. Para acompanhar a inicialização: `docker compose logs -f api`.
 
-O PostgreSQL persiste no volume `postgres_data` e os uploads no volume `uploaded_documents`. O limite padrão de upload é **10 MiB (10.485.760 bytes)**. Para parar os serviços sem apagar os dados, use `docker compose down` (não use `-v` se quiser preservar os volumes). `.env.example` é apenas um modelo; `.env` contém a configuração local e é ignorado pelo Git. Use senhas URL-safe ou codifique caracteres especiais nas URLs. Nunca use credenciais locais em uma implantação compartilhada.
+O PostgreSQL persiste no volume `postgres_data` e os uploads no volume `uploaded_documents`. O limite padrão de upload é **10 MiB (10.485.760 bytes)**. Para parar os serviços sem apagar os dados, use `docker compose down` (não use `-v` se quiser preservar os volumes). `.env.example` é apenas um modelo; `.env` contém a configuração local e é ignorado pelo Git. A análise por IA fica desabilitada por padrão e precisa de configuração explícita. Use senhas URL-safe ou codifique caracteres especiais nas URLs. Nunca use credenciais locais em uma implantação compartilhada.
 
 O comando `create-user` solicita a senha duas vezes sem exibi-la e grava somente o hash Argon2. Crie o primeiro usuário com o perfil `admin`; os perfis aceitos são `admin`, `supervisor` e `analyst`. O provisionamento é feito pela CLI e não há cadastro público.
 
@@ -53,15 +54,23 @@ O `.env` fornece `DATABASE_URL` com host `localhost` e `JWT_SECRET_KEY` para a a
 
 1. Use **Authorize** no Swagger com usuário e senha provisionados pela CLI.
 2. Em `POST /documents/upload`, informe título, tipo e PDF. O documento nasce com `status=pending_review` e `workflow_state=NEW`.
-3. Avance o workflow uma etapa por vez pelo endpoint `POST /documents/{document_id}/workflow/transitions`, enviando o próximo estado:
+3. Avance para `PROCESSING` em `POST /documents/{document_id}/workflow/transitions`:
 
 ```json
 {"target_state": "PROCESSING"}
 ```
 
-Faça três chamadas sequenciais: primeiro `PROCESSING`, depois `ANALYZED` e, por fim, `PENDING_REVIEW`. O `status` continua `pending_review` nessas etapas; `workflow_state` representa o andamento do processo. O estado pode ser consultado em `GET /documents/{document_id}` ou filtrado em `GET /documents?workflow_state=...`.
-4. Em `GET /documents/{document_id}/file`, consulte o arquivo enviado e confira o conteúdo manualmente.
-5. Quando o estado chegar a `PENDING_REVIEW`, um Admin ou Supervisor registra a decisão em `POST /documents/{document_id}/review`:
+4. Se um provedor de IA estiver configurado, solicite a análise em `POST /documents/{document_id}/analysis`. A extração usa PyMuPDF e OCR nas páginas digitalizadas. Uma resposta estruturada válida cria uma versão de análise e move o workflow para `ANALYZED`; o status continua `pending_review`.
+5. Consulte `GET /documents/{document_id}/analyses` para ver resultado, versão, origem do PDF, provedor e método de extração. Se a análise estiver desabilitada, falhar ou retornar dados inválidos, a falha fica registrada e a API retorna erro; a decisão humana não é alterada.
+6. Em `GET /documents/{document_id}/file`, consulte o arquivo enviado e confira o conteúdo manualmente.
+7. Quando estiver pronto para revisão, avance para `PENDING_REVIEW`:
+
+```json
+{"target_state": "PENDING_REVIEW"}
+```
+
+O documento pode seguir para revisão mesmo sem IA; nesse caso, avance manualmente `PROCESSING` → `ANALYZED` → `PENDING_REVIEW`. O `workflow_state` pode ser consultado em `GET /documents/{document_id}` ou filtrado em `GET /documents?workflow_state=...`.
+8. Quando o estado chegar a `PENDING_REVIEW`, um Admin ou Supervisor registra a decisão em `POST /documents/{document_id}/review`:
 
 ```json
 {
@@ -70,11 +79,11 @@ Faça três chamadas sequenciais: primeiro `PROCESSING`, depois `ANALYZED` e, po
 }
 ```
 
-6. Consulte `GET /documents/{document_id}` e `GET /documents/{document_id}/reviews`: `status` e `workflow_state` passam para `approved` e `APPROVED`, com identidade autenticada do revisor e comentários.
-7. Opcionalmente, Admin ou Supervisor pode enviar `{"target_state":"ARCHIVED"}` para `POST /documents/{document_id}/workflow/transitions`. O workflow fica `ARCHIVED`; o status de revisão permanece `approved`.
-8. Pare e inicie o processo novamente: documento, arquivo e histórico permanecem.
+9. Consulte `GET /documents/{document_id}` e `GET /documents/{document_id}/reviews`: `status` e `workflow_state` passam para `approved` e `APPROVED`, com identidade autenticada do revisor e comentários.
+10. Opcionalmente, Admin ou Supervisor pode enviar `{"target_state":"ARCHIVED"}` para `POST /documents/{document_id}/workflow/transitions`. O workflow fica `ARCHIVED`; o status de revisão permanece `approved`.
+11. Pare e inicie o processo novamente: documento, arquivo e histórico permanecem.
 
-Para rejeitar, envie `"approved": false` na etapa 5: status `rejected` e workflow `REJECTED`. `APPROVED` e `REJECTED` não podem ser definidos pelo endpoint genérico de transição; exigem uma decisão humana explícita. `REJECTED` e `ARCHIVED` são estados terminais. Uma revisão repetida retorna **409**, sem sobrescrever o histórico.
+Para rejeitar, envie `"approved": false` na etapa 8: status `rejected` e workflow `REJECTED`. `APPROVED` e `REJECTED` não podem ser definidos pelo endpoint genérico de transição; exigem uma decisão humana explícita. `REJECTED` e `ARCHIVED` são estados terminais. Uma revisão repetida retorna **409**, sem sobrescrever o histórico.
 
 ### Cadastro sem arquivo
 
@@ -99,6 +108,8 @@ Tipos: `contract`, `technical_report`, `service_order`, `regulatory_opinion`, `c
 | GET | `/documents` | Lista, filtros `status`/`workflow_state`, `offset` e `limit` (1–100) |
 | GET | `/documents/{id}` | Consulta individual |
 | GET | `/documents/{id}/file` | Download do PDF |
+| POST | `/documents/{id}/analysis` | Extrai e analisa PDF; cria nova versão de sugestão |
+| GET | `/documents/{id}/analyses` | Lista análises versionadas e falhas |
 | POST | `/documents/{id}/workflow/transitions` | Avança uma transição válida do workflow |
 | POST | `/documents/{id}/review` | Aprovação/rejeição explícita |
 | GET | `/documents/{id}/reviews` | Histórico da decisão |
@@ -117,11 +128,67 @@ O workflow é separado do status de revisão. Um documento novo tem `status=pend
 
 Somente `POST /documents/{id}/review` pode levar `PENDING_REVIEW` a `APPROVED` ou `REJECTED`, gravando decisão, histórico e auditoria atomicamente. Um documento aprovado pode avançar para `ARCHIVED` por Admin ou Supervisor; rejeitado e arquivado são terminais. Transições válidas ficam registradas como `workflow_transitioned` em `audit_logs`.
 
+## IA Generativa (Fase 5)
+
+A análise é opcional e fica desabilitada por padrão (`LLM_PROVIDER=disabled`). As dependências Python da integração (cliente OpenAI, PyMuPDF e pytesseract) já estão em `requirements.txt` e na imagem Docker; **não instale um pacote de IA separado**. O Tesseract é o executável de OCR: ele já vem na imagem Docker, mas precisa ser instalado no sistema operacional quando a API roda diretamente no host.
+
+### Escolher e configurar um provedor
+
+1. Copie `.env.example` para `.env`, se ainda não o fez, e complete as configurações locais do PostgreSQL e `JWT_SECRET_KEY` conforme a seção [Execução rápida](#execução-rápida). O `.env` é ignorado pelo Git; não coloque chaves reais em `.env.example`, no código ou em mensagens de commit.
+2. Escolha um dos provedores abaixo e edite as variáveis correspondentes em `.env`:
+
+| Provedor | Configuração |
+|---|---|
+| OpenAI | `LLM_PROVIDER=openai`, `LLM_MODEL=gpt-4o-mini`, `OPENAI_API_KEY=sua-chave` e `LLM_BASE_URL=` (vazio) |
+| Ollama com Uvicorn no host | `LLM_PROVIDER=ollama`, `LLM_MODEL=llama3.2` e `LLM_BASE_URL=http://localhost:11434/v1` |
+| Ollama com API no Docker | `LLM_PROVIDER=ollama`, `LLM_MODEL=llama3.2` e `LLM_BASE_URL=http://host.docker.internal:11434/v1` |
+
+Para OpenAI, crie uma chave na sua conta OpenAI e informe-a somente em `OPENAI_API_KEY` no `.env`. O uso pode gerar custos na conta do provedor. Para Ollama, instale e inicie o Ollama no host, depois baixe o modelo escolhido; por exemplo:
+
+```bash
+ollama pull llama3.2
+```
+
+Se o Ollama já estiver em execução como serviço, não é necessário iniciar outro `ollama serve`. O nome configurado em `LLM_MODEL` precisa corresponder a um modelo instalado (`ollama list`). O Ollama não exige uma chave OpenAI real; o projeto usa a API compatível oferecida pelo próprio Ollama.
+
+### Instalar e iniciar
+
+**Com Docker Compose (recomendado):** a imagem instala o cliente Python e Tesseract OCR, incluindo os idiomas português e inglês. Depois de salvar as variáveis em `.env`, crie ou recrie a API para ela carregar a configuração:
+
+```bash
+docker compose up -d --build api
+docker compose logs -f api
+```
+
+Se ainda não subiu a aplicação, use `docker compose up --build -d` para iniciar PostgreSQL e API juntos. A imagem da API aplica as migrações no startup. Se estiver usando OpenAI, confirme que a variável `OPENAI_API_KEY` está preenchida no `.env`; não a passe como argumento de linha de comando.
+
+**Executar Uvicorn no host:** instale as dependências Python do projeto com `python -m pip install -r requirements.txt`, além de seguir as instruções de [Uvicorn no host](#executar-uvicorn-no-host-opcional) para banco e migrações. Para permitir OCR fora do Docker, instale também o binário Tesseract e os idiomas desejados. Em Debian/Ubuntu:
+
+```bash
+sudo apt-get install tesseract-ocr tesseract-ocr-eng tesseract-ocr-por
+```
+
+Com Ollama no mesmo host, use `LLM_BASE_URL=http://localhost:11434/v1`. A API no Docker usa `host.docker.internal` para alcançar um Ollama no host. O serviço Ollama precisa aceitar conexões nessa interface; limite o acesso com firewall e **não exponha a porta do Ollama à internet**. Se não puder configurar essa conectividade, execute a API pelo Uvicorn no host.
+
+### Usar a análise
+
+1. Inicie a API e autentique-se no Swagger em **http://127.0.0.1:8000/docs**.
+2. Envie um PDF em `POST /documents/upload` e anote o `document_id` retornado.
+3. Avance o documento de `NEW` para `PROCESSING` usando `POST /documents/{id}/workflow/transitions` com `{"target_state":"PROCESSING"}`.
+4. Chame `POST /documents/{id}/analysis`. A chamada extrai o texto e aguarda a resposta do provedor; configure `LLM_TIMEOUT_SECONDS` se precisar alterar o timeout.
+5. Consulte `GET /documents/{id}/analyses` para ver o resultado, a versão e as informações de proveniência. Se necessário, avance para `PENDING_REVIEW` e registre a decisão humana em `POST /documents/{id}/review`.
+
+PyMuPDF extrai texto; páginas com texto insuficiente passam por Tesseract. Os limites padrão são 100 páginas, 40.000 caracteres enviados ao modelo e 30 segundos por página de OCR. A saída validada por Pydantic contém `document_type`, `supplier`, `value` e `risks`; fornecedor e valor podem ser `null` quando não identificados.
+
+Cada versão registra o SHA-256 do PDF, provedor/modelo, método de extração e páginas submetidas a OCR. Erros de extração, provedor ou formato também são persistidos e consultáveis no endpoint de análises; a API retorna erro em vez de tratar resposta inválida como sucesso. Uma análise válida move o workflow de `PROCESSING` para `ANALYZED`, mas o status continua `pending_review`. **A IA não aprova nem rejeita documentos:** a decisão é sempre humana.
+
+O conteúdo extraído do PDF é enviado ao provedor configurado. Ao usar OpenAI, considere que os dados são compartilhados com um serviço externo e confira as políticas de privacidade e retenção aplicáveis antes de processar documentos reais. Ollama pode operar localmente, dependendo da configuração de rede. As sugestões não são parecer regulatório e não substituem conferência humana. LangGraph, RAG e tool calling não fazem parte desta fase.
+
 `JWT_SECRET_KEY` deve ser um segredo aleatório com pelo menos 32 caracteres. Gere-o com `openssl rand -hex 32`, coloque o valor no `.env` e nunca o versione. O fluxo de senha local é adequado ao ambiente de desenvolvimento deste projeto; produção deve usar TLS, gestão de segredos e um provedor OIDC como Azure AD ou Keycloak.
 
-O endpoint `GET /audit-logs` é restrito a Admin e Supervisor e aceita `event_type`, `offset` e `limit`. Upload/criação, autenticação, rotação de refresh, transições de workflow e decisões humanas geram eventos sem incluir senha, token ou conteúdo do documento.
+O endpoint `GET /audit-logs` é restrito a Admin e Supervisor e aceita `event_type`, `offset` e `limit`. Upload/criação, autenticação, rotação de refresh, transições de workflow, solicitações/resultados/falhas de análise e decisões humanas geram eventos sem incluir senha, token ou conteúdo do documento.
 
-Erros: **401** credencial ausente/inválida ou refresh já utilizado, **403** perfil sem permissão, **404** documento/arquivo inexistente, **409** decisão já registrada ou transição inválida/concorrente, **413** upload acima do limite, **415** extensão/assinatura inadequada, **422** dados inválidos ou arquivo vazio. Falhas inesperadas de infraestrutura retornam 500 e devem ser diagnosticadas no terminal. Não há retentativa automática.
+Erros: **401** credencial ausente/inválida ou refresh já utilizado, **403** perfil sem permissão, **404** documento/arquivo inexistente, **409** decisão já registrada ou transição/análise inválida, **413** upload ou extração acima dos limites, **415** extensão/assinatura inadequada, **422** PDF inválido ou dados inválidos, **502** erro do provedor/resposta estruturada inválida, **503** provedor não configurado ou OCR indisponível. Falhas inesperadas de infraestrutura retornam 500 e devem ser diagnosticadas no terminal. Não há retentativa automática.
 
 ## Testes
 
@@ -137,7 +204,7 @@ python -m pytest
 
 No Windows PowerShell, ative o ambiente com `.venv\Scripts\Activate.ps1`. As migrações são aplicadas automaticamente ao banco de teste antes da suíte; cada teste limpa os registros no banco dedicado e usa diretório temporário para uploads. Nunca configure `TEST_DATABASE_URL` para apontar ao banco de desenvolvimento.
 
-Os testes cobrem autenticação, rotação de refresh tokens, permissões por perfil, identidade do revisor, auditoria atômica, transições válidas/inválidas e concorrentes, estados terminais, HITL, proteção contra sobrescrita, persistência ao reiniciar, upload/download, filtros, uploads inválidos e OpenAPI. `requirements.txt` fixa dependências diretas; `requirements-lock.txt` registra o ambiente completo.
+Os testes cobrem autenticação, rotação de refresh tokens, permissões por perfil, identidade do revisor, auditoria atômica, transições válidas/inválidas e concorrentes, análise versionada, hash de origem, OCR, respostas estruturadas inválidas, falhas do provedor, estados terminais, HITL, proteção contra sobrescrita, persistência ao reiniciar, upload/download, filtros, uploads inválidos e OpenAPI. `requirements.txt` fixa dependências diretas; `requirements-lock.txt` registra o ambiente completo.
 
 ## Estrutura
 
@@ -148,8 +215,8 @@ energia-review-hub/
 │   ├── api/            # Rotas, autenticação e dependências por requisição
 │   ├── core/           # Configuração, conexão, ciclo de vida e segurança
 │   ├── domain/         # Modelos SQLAlchemy e schemas Pydantic v2
-│   ├── repositories/   # Persistência de documentos, usuários e auditoria
-│   └── services/       # Regras de negócio, autenticação e decisões humanas
+│   ├── repositories/   # Persistência de documentos, análises, usuários e auditoria
+│   └── services/       # Workflow, extração, IA, autenticação e revisão humana
 ├── migrations/        # Migrações Alembic
 ├── docker/            # Inicialização do banco de teste
 ├── tests/
@@ -170,8 +237,8 @@ energia-review-hub/
 
 - OAuth2 Password Flow com JWT HS256; configure `JWT_SECRET_KEY` com pelo menos 32 caracteres aleatórios. Em produção, use gestão de segredos, rotação de chaves, TLS e um provedor OIDC (Azure AD/Keycloak) em vez do fluxo local de senha.
 - Senhas são armazenadas com Argon2; refresh tokens têm rotação de uso único persistida no PostgreSQL. As contas são criadas pela CLI, sem cadastro público ou API de administração de usuários.
-- `audit_logs` registra criação/upload, autenticação, rotação de token e decisões humanas; eventos da análise (`analysis_requested`) serão acrescentados quando a análise existir. Admin e Supervisor consultam a trilha.
-- Sem IA, OCR, extração, RAG, embeddings, tool calling ou agentes. O MVP **não faz análise automática nem avaliação regulatória**; só organiza o documento e registra a decisão humana.
+- `audit_logs` registra criação/upload, autenticação, rotação de token, solicitações/resultados/falhas de análise, workflow e decisões humanas. Admin e Supervisor consultam a trilha.
+- A análise por IA é opcional e configurável via OpenAI ou Ollama compatível com a API OpenAI. Sua saída é validada por Pydantic e armazenada como sugestão versionada; não aprova nem rejeita documentos. RAG, embeddings, tool calling e multiagentes não fazem parte desta fase.
 - A assinatura `%PDF-` é uma verificação básica, não valida a estrutura inteira do PDF nem detecta malware. A leitura segura, antivírus e proteção de arquivos virão depois.
 - PostgreSQL e uploads persistidos em volumes locais; backups devem incluir **banco e volume de arquivos juntos**. Transações protegem decisão e histórico, mas banco e sistema de arquivos não compartilham uma transação distribuída: encerramento abrupto durante upload pode deixar um arquivo órfão.
 - As migrações são executadas automaticamente no startup do container da API. Para executar a aplicação fora do Compose, configure `DATABASE_URL`, aplique `alembic upgrade head` e então inicie o Uvicorn.

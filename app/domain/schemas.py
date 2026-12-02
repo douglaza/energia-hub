@@ -66,6 +66,55 @@ class WorkflowTransitionRequest(BaseModel):
     target_state: WorkflowState
 
 
+class AnalysisStatus(str, Enum):
+    processing = "processing"
+    succeeded = "succeeded"
+    failed = "failed"
+
+
+class AnalysisResult(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+        allow_inf_nan=False,
+    )
+    document_type: str = Field(min_length=1, max_length=80)
+    supplier: str | None = Field(default=None, min_length=1, max_length=200)
+    value: float | None = None
+    risks: list[str] = Field(max_length=30)
+
+    @field_validator("value", mode="before")
+    @classmethod
+    def require_json_number(cls, value: object) -> object:
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, (int, float))
+        ):
+            raise ValueError("value must be a JSON number or null")
+        return value
+
+
+class AnalysisResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    document_id: int
+    version: int
+    status: AnalysisStatus
+    source_sha256: str
+    provider: str
+    model: str | None
+    extraction_method: str
+    ocr_pages: list[int]
+    result: AnalysisResult | None
+    error_code: str | None
+    error_message: str | None
+    created_at: datetime
+
+    @field_validator("created_at")
+    @classmethod
+    def normalize_utc(cls, value: datetime) -> datetime:
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
 class TokenResponse(BaseModel):
     access_token: str
     refresh_token: str

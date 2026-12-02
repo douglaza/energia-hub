@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Tutorial didático da Fase 5: configurar OpenAI ou Ollama, extrair texto de PDFs e gerar análises estruturadas com revisão humana.">
+  <title>Fase 5 - IA Generativa | EnergIA Document Review Hub</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #19332f;
+      --muted: #526761;
+      --paper: #f5f8f5;
+      --card: #fff;
+      --green: #176b52;
+      --green-light: #e5f3ed;
+      --blue: #e9f1fb;
+      --orange: #fff2df;
+      --line: #d7e2dc;
+      --shadow: 0 12px 32px rgb(25 51 47 / 7%);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 16px/1.7 "Segoe UI", Arial, sans-serif;
+    }
+    a { color: var(--green); }
+    .hero {
+      padding: 4rem max(1.25rem, calc((100% - 1040px) / 2));
+      background: linear-gradient(135deg, #123f35, #176b52 65%, #36876a);
+      color: #fff;
+    }
+    .hero .eyebrow {
+      margin: 0 0 .7rem;
+      color: #c7eadb;
+      font-size: .85rem;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+    h1 { max-width: 800px; margin: 0; font-size: clamp(2.2rem, 6vw, 4rem); line-height: 1.08; }
+    .hero p { max-width: 740px; margin: 1.2rem 0 0; color: #e4f2eb; font-size: 1.15rem; }
+    .layout {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 760px);
+      gap: 2rem;
+      max-width: 1040px;
+      margin: 2rem auto 5rem;
+      padding: 0 1.25rem;
+    }
+    nav {
+      position: sticky;
+      top: 1rem;
+      align-self: start;
+      padding: 1rem;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--card);
+    }
+    nav strong { display: block; margin: 0 0 .5rem; }
+    nav a {
+      display: block;
+      padding: .3rem 0;
+      color: var(--muted);
+      font-size: .92rem;
+      text-decoration: none;
+    }
+    nav a:hover, nav a:focus { color: var(--green); text-decoration: underline; }
+    main { min-width: 0; }
+    section, .intro-card {
+      margin-bottom: 1.25rem;
+      padding: clamp(1.2rem, 3vw, 2rem);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: var(--card);
+      box-shadow: var(--shadow);
+    }
+    h2 { margin: 0 0 .85rem; font-size: 1.65rem; line-height: 1.25; }
+    h3 { margin: 1.5rem 0 .45rem; font-size: 1.15rem; }
+    p { margin: .65rem 0; }
+    .lead { color: var(--muted); font-size: 1.08rem; }
+    .note, .warning, .analogy { margin: 1rem 0; padding: 1rem 1.1rem; border-radius: 12px; }
+    .note { border-left: 4px solid var(--green); background: var(--green-light); }
+    .warning { border-left: 4px solid #d9902f; background: var(--orange); }
+    .analogy { border: 1px solid #c9d9ed; background: var(--blue); }
+    .diagram {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: .55rem;
+      margin: 1.4rem 0;
+    }
+    .box {
+      flex: 1;
+      min-width: 0;
+      padding: .9rem .65rem;
+      border: 1px solid #b9d6c9;
+      border-radius: 12px;
+      background: #f3faf6;
+      text-align: center;
+    }
+    .box b { display: block; color: var(--green); }
+    .box span { display: block; margin-top: .25rem; color: var(--muted); font-size: .85rem; }
+    .arrow { align-self: center; color: var(--green); font-size: 1.4rem; font-weight: 700; }
+    .steps { padding-left: 1.3rem; }
+    .steps li { padding-left: .35rem; margin: .6rem 0; }
+    code, pre { font-family: Consolas, "Courier New", monospace; }
+    code {
+      padding: .12rem .32rem;
+      border-radius: 5px;
+      background: #eef2ef;
+      font-size: .92em;
+      overflow-wrap: anywhere;
+    }
+    pre {
+      overflow-x: auto;
+      padding: 1rem;
+      border-radius: 12px;
+      background: #18332f;
+      color: #eef8f1;
+      font-size: .9rem;
+      line-height: 1.55;
+    }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .94rem; }
+    th, td { padding: .7rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: var(--green); }
+    footer {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 0 1.25rem 2rem;
+      color: var(--muted);
+      font-size: .9rem;
+    }
+    @media (max-width: 760px) {
+      .layout { grid-template-columns: 1fr; }
+      nav { position: static; }
+      nav a { display: inline-block; margin-right: .8rem; }
+      .diagram { flex-direction: column; }
+      .arrow { transform: rotate(90deg); line-height: 1; }
+    }
+    @media print {
+      body { background: #fff; }
+      .hero { padding: 2rem; print-color-adjust: exact; }
+      .layout { display: block; margin: 1rem auto; }
+      nav { display: none; }
+      section, .intro-card { break-inside: avoid; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <p class="eyebrow">EnergIA Document Review Hub · Guia para iniciantes</p>
+    <h1>Fase 5 - IA Generativa</h1>
+    <p>Como configurar OpenAI ou Ollama, extrair informações de um PDF e gerar uma sugestão estruturada sem automatizar a decisão humana.</p>
+  </header>
+
+  <div class="layout">
+    <nav aria-label="Índice do tutorial">
+      <strong>Neste tutorial</strong>
+      <a href="#objetivo">O que a fase faz</a>
+      <a href="#fluxo">Fluxo da análise</a>
+      <a href="#instalacao">Instalar e configurar</a>
+      <a href="#provedores">OpenAI ou Ollama</a>
+      <a href="#uso">Analisar um PDF</a>
+      <a href="#resultado">Entender a resposta</a>
+      <a href="#limites">Erros, privacidade e limites</a>
+    </nav>
+
+    <main>
+      <div class="intro-card">
+        <p class="lead"><strong>Em uma frase:</strong> o sistema extrai texto de um PDF, pede ao modelo uma resposta em formato estruturado e valida essa resposta com Pydantic. O resultado é uma sugestão para uma pessoa; não é aprovação nem parecer regulatório.</p>
+        <p>A integração é opcional: por padrão, <code>LLM_PROVIDER=disabled</code> e nenhuma chamada a um modelo é feita. Você habilita um provedor configurando o arquivo local <code>.env</code>.</p>
+      </div>
+
+      <section id="objetivo">
+        <h2>1. O que a Fase 5 acrescenta?</h2>
+        <p>Antes desta fase, o workflow podia avançar pelas etapas de processamento, mas o sistema não lia o conteúdo dos PDFs nem criava uma análise generativa. Agora a API pode extrair texto, enviar esse conteúdo para OpenAI ou Ollama e guardar a resposta validada.</p>
+        <div class="analogy">
+          <strong>Uma comparação cotidiana</strong>
+          <p>É como pedir a uma ferramenta que leia um contrato e preencha uma ficha com tipo de documento, fornecedor, valor e riscos possíveis. A ficha ajuda a pessoa a revisar, mas não assina nem aprova o contrato.</p>
+        </div>
+        <div class="note"><strong>Regra de governança:</strong> cada documento começa com <code>status=pending_review</code>. Uma análise válida pode mover o workflow para <code>ANALYZED</code>, mas não altera o status de revisão. Aprovar ou rejeitar continua sendo uma ação humana autenticada.</div>
+      </section>
+
+      <section id="fluxo">
+        <h2>2. Como uma análise percorre o sistema?</h2>
+        <div class="diagram" role="img" aria-label="O PDF passa por extração de texto e OCR quando necessário, depois por um provedor LLM, validação Pydantic e persistência como sugestão versionada">
+          <div class="box"><b>PDF</b><span>Documento enviado e armazenado</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>Extração</b><span>PyMuPDF; OCR com Tesseract se necessário</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>Modelo</b><span>OpenAI ou Ollama</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>Validação</b><span>Pydantic e PostgreSQL</span></div>
+        </div>
+        <p>A API aceita um PDF enviado e uma solicitação de análise para o documento. PyMuPDF tenta extrair o texto embutido. Páginas com pouco texto passam por OCR (reconhecimento óptico de caracteres) com Tesseract. O texto extraído é enviado ao provedor configurado, e a resposta JSON é validada antes de ser persistida.</p>
+        <p>Cada tentativa cria uma versão e registra o hash SHA-256 do PDF, o provedor/modelo e o método de extração. Se extração, provedor ou validação falharem, o erro também fica registrado e pode ser consultado.</p>
+      </section>
+
+      <section id="instalacao">
+        <h2>3. Instalar e configurar o projeto</h2>
+        <p>As dependências Python da IA já fazem parte do projeto: cliente OpenAI, PyMuPDF e pytesseract estão instalados por <code>requirements.txt</code>. Não é necessário instalar outra biblioteca ou framework de agentes.</p>
+        <h3>Opção recomendada: Docker Compose</h3>
+        <ol class="steps">
+          <li>Na raiz do projeto, crie seu arquivo local de configuração: <code>cp .env.example .env</code>. No Windows PowerShell, use <code>Copy-Item .env.example .env</code>.</li>
+          <li>Configure PostgreSQL e gere um segredo JWT conforme o <a href="../../README.md#execução-rápida">passo a passo do README</a>. O arquivo <code>.env</code> não deve ser commitado.</li>
+          <li>Escolha OpenAI ou Ollama nas instruções abaixo e grave as variáveis no <code>.env</code>.</li>
+          <li>Inicie/recrie a API para ela carregar as configurações. A imagem contém Tesseract com português e inglês e aplica as migrações no startup.</li>
+        </ol>
+        <pre><code>docker compose up --build -d
+docker compose logs -f api</code></pre>
+        <p>Se os serviços já estiverem rodando e você só mudou a configuração da API, recrie o serviço:</p>
+        <pre><code>docker compose up -d --build api</code></pre>
+        <h3>Executar Uvicorn diretamente no host</h3>
+        <p>Para desenvolver com recarga automática, instale os pacotes Python com <code>python -m pip install -r requirements.txt</code>, suba PostgreSQL pelo Compose, aplique as migrações e inicie o Uvicorn conforme a seção <a href="../../README.md#executar-uvicorn-no-host-opcional">Uvicorn no host</a> do README. Para OCR fora do Docker, instale também o executável Tesseract e os pacotes de idiomas. Em Debian/Ubuntu:</p>
+        <pre><code>sudo apt-get install tesseract-ocr tesseract-ocr-eng tesseract-ocr-por</code></pre>
+        <p>O pacote Python <code>pytesseract</code> chama o executável <code>tesseract</code>; instalar apenas o pacote Python não basta para OCR.</p>
+      </section>
+
+      <section id="provedores">
+        <h2>4. Escolher o provedor de IA</h2>
+        <h3>OpenAI</h3>
+        <p>Crie uma chave na sua conta OpenAI e configure somente o arquivo local <code>.env</code>. Exemplo de valores:</p>
+        <pre><code>LLM_PROVIDER=openai
+LLM_MODEL=gpt-4o-mini
+LLM_BASE_URL=
+OPENAI_API_KEY=cole-sua-chave-aqui</code></pre>
+        <p>Substitua o texto de exemplo pela sua chave; não a copie para o README, para o código ou para o arquivo <code>.env.example</code>. Chamadas à API podem gerar custos na sua conta. Com Docker, recrie o serviço <code>api</code> depois de alterar o <code>.env</code>.</p>
+        <h3>Ollama local</h3>
+        <p>Instale o Ollama pelo <a href="https://ollama.com/download">site oficial</a> e baixe um modelo. Exemplo:</p>
+        <pre><code>ollama pull llama3.2
+ollama list</code></pre>
+        <p>Configure a API conforme onde o Uvicorn está rodando:</p>
+        <table>
+          <thead><tr><th>Onde roda a API</th><th><code>LLM_BASE_URL</code></th></tr></thead>
+          <tbody>
+            <tr><td>Uvicorn no mesmo host do Ollama</td><td><code>http://localhost:11434/v1</code></td></tr>
+            <tr><td>API em container, Ollama no host</td><td><code>http://host.docker.internal:11434/v1</code></td></tr>
+          </tbody>
+        </table>
+        <p>Exemplo de configuração no <code>.env</code> para o container:</p>
+        <pre><code>LLM_PROVIDER=ollama
+LLM_MODEL=llama3.2
+LLM_BASE_URL=http://host.docker.internal:11434/v1
+OPENAI_API_KEY=</code></pre>
+        <p>O Compose inclui o endereço <code>host.docker.internal</code>. O Ollama precisa aceitar conexões pela interface alcançada pelo container. Se necessário, ajuste a configuração de rede do Ollama e limite o acesso com firewall; não exponha a porta 11434 à internet. Se o Ollama já estiver executando como serviço, não inicie outra instância com <code>ollama serve</code>.</p>
+        <div class="warning"><strong>Dados e privacidade:</strong> com OpenAI, o texto extraído é enviado a um serviço externo. Verifique políticas de privacidade, retenção e autorização antes de usar documentos reais. Ollama pode processar localmente, mas isso depende da configuração e da rede da máquina.</div>
+      </section>
+
+      <section id="uso">
+        <h2>5. Analisar um PDF no Swagger</h2>
+        <p>Abra <a href="http://127.0.0.1:8000/docs">http://127.0.0.1:8000/docs</a>, autentique-se com uma conta criada pela CLI e siga os passos abaixo. Consulte os tutoriais de <a href="03-tutorial-seguranca-governanca.html">Segurança e Governança</a> e <a href="04-tutorial-workflow-corporativo.html">Workflow Corporativo</a> se precisar de ajuda com login e transições.</p>
+        <ol class="steps">
+          <li>Em <code>POST /documents/upload</code>, envie o PDF, informe título e tipo e guarde o <code>document_id</code> da resposta. O documento nasce em <code>NEW</code> e com status <code>pending_review</code>.</li>
+          <li>Em <code>POST /documents/{id}/workflow/transitions</code>, envie <code>{"target_state":"PROCESSING"}</code>.</li>
+          <li>Em <code>POST /documents/{id}/analysis</code>, use o mesmo ID. A API extrai o texto e aguarda o provedor; essa solicitação não é um processo em segundo plano.</li>
+          <li>Em <code>GET /documents/{id}/analyses</code>, consulte a versão mais recente, os campos estruturados e as informações de extração/provedor.</li>
+          <li>Quando a análise estiver concluída, encaminhe o documento para <code>PENDING_REVIEW</code> e registre a aprovação ou rejeição por <code>POST /documents/{id}/review</code>. A decisão é tomada por uma pessoa.</li>
+        </ol>
+        <div class="note">Uma análise válida avança o workflow de <code>PROCESSING</code> para <code>ANALYZED</code>. Se a tentativa falhar, consulte as análises para ver o registro da falha e corrija a causa antes de tentar novamente. A API não aprova nem rejeita automaticamente.</div>
+      </section>
+
+      <section id="resultado">
+        <h2>6. Entender a resposta estruturada</h2>
+        <p>O modelo deve retornar os campos definidos pelo schema Pydantic:</p>
+        <pre><code>{
+  "document_type": "Contrato de fornecimento",
+  "supplier": "Fornecedor identificado no documento",
+  "value": 125000.00,
+  "risks": ["Prazo de vigência precisa de conferência"]
+}</code></pre>
+        <p><code>supplier</code> e <code>value</code> podem ser <code>null</code> se a informação não for encontrada. A aplicação valida a estrutura e os tipos; uma resposta JSON inválida não é apresentada como uma análise bem-sucedida.</p>
+        <table>
+          <thead><tr><th>Campo</th><th>O que representa</th></tr></thead>
+          <tbody>
+            <tr><td><code>document_type</code></td><td>Tipo de documento inferido pelo modelo.</td></tr>
+            <tr><td><code>supplier</code></td><td>Fornecedor identificado, ou <code>null</code>.</td></tr>
+            <tr><td><code>value</code></td><td>Valor monetário identificado, ou <code>null</code>.</td></tr>
+            <tr><td><code>risks</code></td><td>Lista de pontos que merecem conferência humana.</td></tr>
+          </tbody>
+        </table>
+        <p>O resultado é uma sugestão, não uma fonte de verdade. Confira os dados no PDF, especialmente valores, nomes, prazos e riscos.</p>
+      </section>
+
+      <section id="limites">
+        <h2>7. Limites, erros e solução de problemas</h2>
+        <p>Os limites padrão são 100 páginas por PDF, 40.000 caracteres enviados ao modelo e 30 segundos por página de OCR. O timeout do provedor é configurável por <code>LLM_TIMEOUT_SECONDS</code> (90 segundos por padrão).</p>
+        <table>
+          <thead><tr><th>Problema</th><th>O que conferir</th></tr></thead>
+          <tbody>
+            <tr><td>Provedor não configurado (503)</td><td>Confirme que <code>LLM_PROVIDER</code> não está como <code>disabled</code> e recrie a API após salvar o <code>.env</code>.</td></tr>
+            <tr><td>Erro do provedor ou resposta inválida (502)</td><td>Verifique credencial, nome/modelo disponível, endpoint Ollama e logs da API.</td></tr>
+            <tr><td>OCR indisponível (503)</td><td>No host, instale o executável Tesseract e os idiomas; no Docker, reconstrua a imagem da API.</td></tr>
+            <tr><td>Timeout</td><td>Confira se o provedor está acessível e se o modelo responde; reduza o tamanho do PDF ou ajuste <code>LLM_TIMEOUT_SECONDS</code>.</td></tr>
+            <tr><td>Workflow inválido (409)</td><td>Antes da análise, avance o documento para <code>PROCESSING</code>.</td></tr>
+          </tbody>
+        </table>
+        <p>As análises são versionadas e ligadas ao hash SHA-256 do arquivo. O texto completo extraído e a resposta completa do provedor não são gravados na trilha de auditoria. As credenciais permanecem no ambiente e nunca devem ser incluídas em logs ou commits.</p>
+        <div class="warning"><strong>Escopo desta fase:</strong> há um único fluxo de análise generativa, sem RAG, embeddings, tool calling ou LangGraph. A IA não assina documentos, não toma decisões regulatórias e não substitui a revisão humana.</div>
+        <p>Consulte o <a href="../../README.md#ia-generativa-fase-5">README da Fase 5</a> para as instruções atualizadas e o <a href="../../CRONOGRAMA.md">roadmap do projeto</a> para as próximas fases.</p>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <p>Guia da Fase 5 do EnergIA Document Review Hub. A análise é opcional, versionada e subordinada à decisão humana.</p>
+  </footer>
+</body>
+</html>
