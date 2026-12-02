@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-energia}
       POSTGRES_USER: ${POSTGRES_USER:-energia}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-energia-dev-only}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set_POSTGRES_PASSWORD_in_.env}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
@@ -20,7 +20,7 @@ services:
   api:
     build: .
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-energia}:${POSTGRES_PASSWORD:-energia-dev-only}@postgres:5432/${POSTGRES_DB:-energia}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-energia}:${POSTGRES_PASSWORD:?Set_POSTGRES_PASSWORD_in_.env}@postgres:5432/${POSTGRES_DB:-energia}
       UPLOAD_DIR: /app/data/uploads
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-10485760}
     ports:

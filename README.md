@@ -16,13 +16,14 @@ O modo recomendado sobe a API e o PostgreSQL juntos. Na raiz do projeto:
 
 ```bash
 cp .env.example .env
+# Troque change-me-local por uma senha local própria também nas URLs do banco.
 docker compose up --build -d
 docker compose ps
 ```
 
 O Compose aguarda o PostgreSQL ficar saudável, executa `alembic upgrade head` dentro do container da API e inicia o Uvicorn. **Não é necessário iniciar outro `uvicorn` no host** nesse modo. Abra **http://127.0.0.1:8000/docs** para operar pelo Swagger, ou `/redoc` para ler a documentação. `GET /health` verifica se o processo responde. Para acompanhar a inicialização: `docker compose logs -f api`.
 
-O PostgreSQL persiste no volume `postgres_data` e os uploads no volume `uploaded_documents`. O limite padrão de upload é **10 MiB (10.485.760 bytes)**. Para parar os serviços sem apagar os dados, use `docker compose down` (não use `-v` se quiser preservar os volumes). A senha em `.env.example` é apenas para desenvolvimento local; troque-a antes de qualquer implantação compartilhada.
+O PostgreSQL persiste no volume `postgres_data` e os uploads no volume `uploaded_documents`. O limite padrão de upload é **10 MiB (10.485.760 bytes)**. Para parar os serviços sem apagar os dados, use `docker compose down` (não use `-v` se quiser preservar os volumes). `.env.example` é apenas um modelo; `.env` contém a configuração local e é ignorado pelo Git. Use senhas URL-safe ou codifique caracteres especiais nas URLs. Nunca use credenciais locais em uma implantação compartilhada.
 
 ### Executar Uvicorn no host (opcional)
 
@@ -30,6 +31,7 @@ Use este modo para desenvolver/recarregar o código Python no host, mantendo o P
 
 ```bash
 cp .env.example .env
+# Troque change-me-local no POSTGRES_PASSWORD e nas URLs antes de iniciar.
 docker compose up -d postgres
 python -m venv .venv
 source .venv/bin/activate

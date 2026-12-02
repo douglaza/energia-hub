@@ -227,7 +227,7 @@
             <tr><td>Diretamente no computador</td><td><code>localhost:5432</code></td><td>A porta do banco é publicada apenas no loopback local.</td></tr>
           </tbody>
         </table>
-        <p>O arquivo <code>.env.example</code> mostra as variáveis esperadas. Copie-o para <code>.env</code> antes de executar. Os valores de exemplo são apenas para desenvolvimento local; não use essas credenciais em uma implantação compartilhada.</p>
+        <p>O arquivo <code>.env.example</code> é um modelo com o placeholder <code>change-me-local</code>. Copie-o para <code>.env</code> e substitua esse valor no campo de senha e nas URLs do banco. O arquivo <code>.env</code> é ignorado pelo Git; nunca use credenciais locais em uma implantação compartilhada.</p>
         <p>O volume <code>postgres_data</code> guarda os dados do banco. O volume <code>uploaded_documents</code> guarda PDFs. Remover containers não apaga os volumes; já <code>docker compose down -v</code> remove também os dados persistidos.</p>
       </section>
 
@@ -270,6 +270,7 @@ python -m alembic revision --autogenerate -m "describe schema change"</code></pr
         <h3>Opção recomendada: API e banco pelo Compose</h3>
         <p>Na raiz do projeto, crie sua configuração local e suba ambos os serviços:</p>
         <pre><code>cp .env.example .env
+# Troque change-me-local no POSTGRES_PASSWORD e nas URLs antes de subir.
 docker compose up --build -d
 docker compose ps</code></pre>
         <p>O container da API executa as migrações e inicia Uvicorn. Não rode outro <code>uvicorn</code> no computador ao mesmo tempo: o Compose já está atendendo na porta 8000.</p>
@@ -280,6 +281,7 @@ docker compose ps</code></pre>
         <h3>Opção alternativa: Uvicorn no host e PostgreSQL no Docker</h3>
         <p>Esse modo é útil para editar o Python no computador e usar <code>--reload</code>. Inicie só o banco no Compose; o <code>.env</code> fornece o endereço de host <code>localhost</code>:</p>
         <pre><code>cp .env.example .env
+# Troque change-me-local no POSTGRES_PASSWORD e nas URLs antes de subir.
 docker compose up -d postgres
 python -m venv .venv
 source .venv/bin/activate

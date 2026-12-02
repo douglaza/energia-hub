@@ -6,7 +6,7 @@ __pycache__/
 .pytest_cache/
 *.pyc
 
-# Local configuration
+# Local environment secrets; only the placeholder template is tracked
 .env
 .env.*
 !.env.example
