@@ -1,7 +1,16 @@
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request
+from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
+from app.domain.models import User
+from app.domain.schemas import UserRole
+from app.repositories.audit_repository import AuditLogRepository
+from app.repositories.auth_repository import AuthRepository
 from app.repositories.document_repository import DocumentRepository
+from app.services.auth_service import AuthService
+from app.services.audit_service import AuditService
 from app.services.document_service import DocumentService
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/login")
 
 
 def get_session(request: Request):
@@ -10,4 +19,37 @@ def get_session(request: Request):
 
 
 def get_document_service(session: Session = Depends(get_session)):
-    return DocumentService(DocumentRepository(session))
+    return DocumentService(DocumentRepository(session, AuditLogRepository(session)))
+
+
+def get_auth_service(request: Request, session: Session = Depends(get_session)):
+    settings = request.app.state.settings
+    return AuthService(
+        AuthRepository(session, AuditLogRepository(session)),
+        settings.jwt_secret_key.get_secret_value() if settings.jwt_secret_key else None,
+        settings.access_token_minutes,
+        settings.refresh_token_days,
+    )
+
+
+def get_audit_service(session: Session = Depends(get_session)):
+    return AuditService(AuditLogRepository(session))
+
+
+def get_current_user(
+    token: str = Depends(oauth2_scheme),
+    service: AuthService = Depends(get_auth_service),
+) -> User:
+    user = service.authenticate_access_token(token)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Credenciais inválidas.", headers={"WWW-Authenticate": "Bearer"})
+    return user
+
+
+def require_roles(*roles: UserRole):
+    def dependency(user: User = Depends(get_current_user)) -> User:
+        if UserRole(user.role) not in roles:
+            raise HTTPException(status_code=403, detail="Permissão insuficiente.")
+        return user
+
+    return dependency

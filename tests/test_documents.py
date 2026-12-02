@@ -6,7 +6,7 @@ from main import create_app
 
 
 def decision(approved=True):
-    return {'approved': approved, 'reviewer': 'Analista local', 'comments': 'Conferência manual concluída.'}
+    return {'approved': approved, 'comments': 'Conferência manual concluída.'}
 
 
 def test_sqlite_database_urls_are_rejected():
@@ -32,8 +32,12 @@ def test_human_approval_is_persisted_with_audit(client, document):
     history = client.get(f"/documents/{document['id']}/reviews").json()
     assert len(history) == 1
     assert history[0]['approved'] is True
-    assert history[0]['reviewer'] == 'Analista local'
+    assert history[0]['reviewer'] == 'test-admin'
+    assert history[0]['reviewer_user_id'] == 1
     assert history[0]['comments'] == 'Conferência manual concluída.'
+    audit = client.get('/audit-logs?event_type=review_approved').json()
+    assert audit[0]['actor_username'] == 'test-admin'
+    assert audit[0]['target_id'] == str(document['id'])
 
 
 def test_human_rejection_is_persisted(client, document):
@@ -55,6 +59,9 @@ def test_competing_reviews_record_only_one_decision(client, document):
         statuses = list(pool.map(lambda approved: client.post(path, json=decision(approved)).status_code, [True, False]))
     assert sorted(statuses) == [200, 409]
     assert len(client.get(f"/documents/{document['id']}/reviews").json()) == 1
+    assert len(client.get("/audit-logs?event_type=review_approved").json()) + len(
+        client.get("/audit-logs?event_type=review_rejected").json()
+    ) == 1
 
 
 @pytest.mark.parametrize('payload', [
@@ -68,9 +75,9 @@ def test_invalid_document_payloads(client, payload):
 
 
 @pytest.mark.parametrize('payload', [
-    {'approved': 'true', 'reviewer': 'Analista'},
-    {'approved': True, 'reviewer': '  '},
-    {'approved': True},
+    {'approved': 'true'},
+    {'approved': True, 'reviewer': 'Analista'},
+    {},
 ])
 def test_invalid_decision_leaves_document_pending(client, document, payload):
     assert client.post(f"/documents/{document['id']}/review", json=payload).status_code == 422
@@ -78,7 +85,7 @@ def test_invalid_decision_leaves_document_pending(client, document, payload):
 
 
 def test_optional_comments(client, document):
-    response = client.post(f"/documents/{document['id']}/review", json={'approved': True, 'reviewer': 'Analista'})
+    response = client.post(f"/documents/{document['id']}/review", json={'approved': True})
     assert response.status_code == 200
     assert client.get(f"/documents/{document['id']}/reviews").json()[0]['comments'] is None
 
@@ -105,15 +112,21 @@ def upload(client, content, name='contrato.pdf'):
                        files={'file': (name, content, 'application/pdf')})
 
 
-def test_pdf_upload_download_review_and_restart(settings, pdf_bytes):
-    with TestClient(create_app(settings)) as first:
-        response = upload(first, pdf_bytes)
-        assert response.status_code == 201
-        identifier = response.json()['id']
-        assert response.json()['status'] == 'pending_review'
-        assert first.get(f'/documents/{identifier}/file').content == pdf_bytes
-        assert first.post(f'/documents/{identifier}/review', json=decision()).status_code == 200
+def test_pdf_upload_download_review_and_restart(client, settings, pdf_bytes):
+    response = upload(client, pdf_bytes)
+    assert response.status_code == 201
+    identifier = response.json()['id']
+    assert response.json()['status'] == 'pending_review'
+    assert client.get('/audit-logs?event_type=document_uploaded').json()[0]['actor_username'] == 'test-admin'
+    assert client.get(f'/documents/{identifier}/file').content == pdf_bytes
+    assert client.post(f'/documents/{identifier}/review', json=decision()).status_code == 200
     with TestClient(create_app(settings)) as restarted:
+        login = restarted.post(
+            "/login",
+            data={"username": "test-admin", "password": "test-password-123"},
+        )
+        assert login.status_code == 200
+        restarted.headers.update({"Authorization": f"Bearer {login.json()['access_token']}"})
         assert restarted.get(f'/documents/{identifier}').json()['status'] == 'approved'
         assert restarted.get(f'/documents/{identifier}/file').content == pdf_bytes
         assert len(restarted.get(f'/documents/{identifier}/reviews').json()) == 1

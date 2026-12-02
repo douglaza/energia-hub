@@ -16,14 +16,18 @@ O modo recomendado sobe a API e o PostgreSQL juntos. Na raiz do projeto:
 
 ```bash
 cp .env.example .env
+# Gere uma chave com `openssl rand -hex 32` e substitua JWT_SECRET_KEY no .env.
 # Troque change-me-local por uma senha local própria também nas URLs do banco.
 docker compose up --build -d
 docker compose ps
+docker compose exec api python -m app.cli create-user --username admin --role admin
 ```
 
 O Compose aguarda o PostgreSQL ficar saudável, executa `alembic upgrade head` dentro do container da API e inicia o Uvicorn. **Não é necessário iniciar outro `uvicorn` no host** nesse modo. Abra **http://127.0.0.1:8000/docs** para operar pelo Swagger, ou `/redoc` para ler a documentação. `GET /health` verifica se o processo responde. Para acompanhar a inicialização: `docker compose logs -f api`.
 
 O PostgreSQL persiste no volume `postgres_data` e os uploads no volume `uploaded_documents`. O limite padrão de upload é **10 MiB (10.485.760 bytes)**. Para parar os serviços sem apagar os dados, use `docker compose down` (não use `-v` se quiser preservar os volumes). `.env.example` é apenas um modelo; `.env` contém a configuração local e é ignorado pelo Git. Use senhas URL-safe ou codifique caracteres especiais nas URLs. Nunca use credenciais locais em uma implantação compartilhada.
+
+O comando `create-user` solicita a senha duas vezes sem exibi-la e grava somente o hash Argon2. Crie o primeiro usuário com o perfil `admin`; os perfis aceitos são `admin`, `supervisor` e `analyst`. O provisionamento é feito pela CLI e não há cadastro público.
 
 ### Executar Uvicorn no host (opcional)
 
@@ -37,26 +41,26 @@ python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -m alembic upgrade head
+python -m app.cli create-user --username admin --role admin
 python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-O `.env` fornece `DATABASE_URL` com host `localhost` para a aplicação no host. Antes de iniciar o Uvicorn, aplique as migrações manualmente com Alembic: o comando automático `alembic upgrade head` está no entrypoint do container da API, não no lifespan do FastAPI. No PowerShell, ative o ambiente com `.venv\Scripts\Activate.ps1`; os demais comandos Python são os mesmos.
+O `.env` fornece `DATABASE_URL` com host `localhost` e `JWT_SECRET_KEY` para a aplicação no host. Antes de iniciar o Uvicorn, aplique as migrações manualmente com Alembic e crie o primeiro usuário: o comando automático `alembic upgrade head` está no entrypoint do container da API, não no lifespan do FastAPI. No PowerShell, ative o ambiente com `.venv\Scripts\Activate.ps1`; os demais comandos Python são os mesmos.
 
 ## Fluxo de ponta a ponta pelo Swagger
 
 1. Em `POST /documents/upload`, clique em **Try it out**, informe título, selecione tipo e um PDF; clique em **Execute**. Anote o `id` retornado. O status será `pending_review`.
 2. Em `GET /documents/{document_id}/file`, consulte o arquivo enviado e confira o conteúdo manualmente.
-3. Em `POST /documents/{document_id}/review`, envie o `id` e esta decisão:
+3. Use **Authorize** no Swagger com usuário e senha provisionados pela CLI. Em `POST /documents/{document_id}/review`, envie o `id` e a decisão:
 
 ```json
 {
   "approved": true,
-  "reviewer": "Analista local",
   "comments": "Conferência manual concluída."
 }
 ```
 
-4. Consulte `GET /documents/{document_id}` e `GET /documents/{document_id}/reviews`: o documento fica `approved` e a decisão está registrada com data UTC, responsável declarado e comentários.
+4. Consulte `GET /documents/{document_id}` e `GET /documents/{document_id}/reviews`: o documento fica `approved` e a decisão está registrada com data UTC, identidade autenticada do revisor e comentários.
 5. Pare e inicie o processo novamente: documento, arquivo e histórico permanecem.
 
 Para rejeitar, envie `"approved": false`: status `rejected`. A decisão é definitiva neste MVP; uma segunda tentativa retorna **409**, sem sobrescrever o histórico. Reabertura/versionamento serão uma evolução posterior.
@@ -76,6 +80,9 @@ Tipos: `contract`, `technical_report`, `service_order`, `regulatory_opinion`, `c
 | Método | Caminho | Resultado |
 |---|---|---|
 | GET | `/health` | Saúde do processo |
+| POST | `/login` | OAuth2 Password Flow; retorna access e refresh tokens |
+| POST | `/refresh` | Rotaciona o refresh token de uso único |
+| GET | `/audit-logs` | Consulta paginada; Admin e Supervisor |
 | POST | `/documents` | Cadastro de metadados; 201 |
 | POST | `/documents/upload` | Upload multipart de PDF; 201 |
 | GET | `/documents` | Lista, filtro `status`, `offset` e `limit` (1–100) |
@@ -84,7 +91,9 @@ Tipos: `contract`, `technical_report`, `service_order`, `regulatory_opinion`, `c
 | POST | `/documents/{id}/review` | Aprovação/rejeição explícita |
 | GET | `/documents/{id}/reviews` | Histórico da decisão |
 
-Erros: **404** documento/arquivo inexistente, **409** decisão já registrada, **413** upload acima do limite, **415** extensão/assinatura inadequada, **422** dados inválidos ou arquivo vazio. Falhas inesperadas de infraestrutura retornam 500 e devem ser diagnosticadas no terminal. Não há retentativa automática.
+Todos os endpoints de documentos exigem Bearer token. Admin e Supervisor podem aprovar/rejeitar; Analista pode cadastrar, enviar e consultar documentos, mas não decidir revisões. Os três perfis podem consultar documentos. Somente Admin e Supervisor consultam auditoria. Tokens de acesso duram 15 minutos; refresh tokens duram 7 dias e são revogados ao serem rotacionados.
+
+Erros: **401** credencial ausente/inválida ou refresh já utilizado, **403** perfil sem permissão, **404** documento/arquivo inexistente, **409** decisão já registrada, **413** upload acima do limite, **415** extensão/assinatura inadequada, **422** dados inválidos ou arquivo vazio. Falhas inesperadas de infraestrutura retornam 500 e devem ser diagnosticadas no terminal. Não há retentativa automática.
 
 ## Testes
 
@@ -100,7 +109,7 @@ python -m pytest
 
 No Windows PowerShell, ative o ambiente com `.venv\Scripts\Activate.ps1`. As migrações são aplicadas automaticamente ao banco de teste antes da suíte; cada teste limpa os registros no banco dedicado e usa diretório temporário para uploads. Nunca configure `TEST_DATABASE_URL` para apontar ao banco de desenvolvimento.
 
-Os testes cobrem HITL, validação estrita do booleano, rejeição, proteção contra sobrescrita e decisões concorrentes no PostgreSQL, persistência ao reiniciar, upload/download, filtros, uploads inválidos e OpenAPI. `requirements.txt` fixa dependências diretas; `requirements-lock.txt` registra o ambiente completo.
+Os testes cobrem autenticação, rotação de refresh tokens, permissões por perfil, identidade do revisor, auditoria atômica, HITL, validação estrita da decisão, proteção contra sobrescrita e decisões concorrentes no PostgreSQL, persistência ao reiniciar, upload/download, filtros, uploads inválidos e OpenAPI. `requirements.txt` fixa dependências diretas; `requirements-lock.txt` registra o ambiente completo.
 
 ## Estrutura
 
@@ -108,11 +117,11 @@ Os testes cobrem HITL, validação estrita do booleano, rejeição, proteção c
 energia-review-hub/
 ├── main.py
 ├── app/
-│   ├── api/            # Rotas e dependências por requisição
-│   ├── core/           # Configuração, conexão e ciclo de vida
+│   ├── api/            # Rotas, autenticação e dependências por requisição
+│   ├── core/           # Configuração, conexão, ciclo de vida e segurança
 │   ├── domain/         # Modelos SQLAlchemy e schemas Pydantic v2
-│   ├── repositories/   # Consultas e transação da revisão
-│   └── services/       # Cadastro, consulta e decisão humana
+│   ├── repositories/   # Persistência de documentos, usuários e auditoria
+│   └── services/       # Regras de negócio, autenticação e decisões humanas
 ├── migrations/        # Migrações Alembic
 ├── docker/            # Inicialização do banco de teste
 ├── tests/
@@ -129,15 +138,13 @@ energia-review-hub/
 └── README.md
 ```
 
-## Limitações deliberadas
+## Segurança e limitações
 
-- **Uso local apenas, sem autenticação.** `reviewer` é um nome declarado, não uma identidade verificada. Não publique, não exponha na rede e não use documentos sensíveis até implementar autenticação, autorização e política de acesso.
+- OAuth2 Password Flow com JWT HS256; configure `JWT_SECRET_KEY` com pelo menos 32 caracteres aleatórios. Em produção, use gestão de segredos, rotação de chaves, TLS e um provedor OIDC (Azure AD/Keycloak) em vez do fluxo local de senha.
+- Senhas são armazenadas com Argon2; refresh tokens têm rotação de uso único persistida no PostgreSQL. As contas são criadas pela CLI, sem cadastro público ou API de administração de usuários.
+- `audit_logs` registra criação/upload, autenticação, rotação de token e decisões humanas; eventos da análise (`analysis_requested`) serão acrescentados quando a análise existir. Admin e Supervisor consultam a trilha.
 - Sem IA, OCR, extração, RAG, embeddings, tool calling ou agentes. O MVP **não faz análise automática nem avaliação regulatória**; só organiza o documento e registra a decisão humana.
 - A assinatura `%PDF-` é uma verificação básica, não valida a estrutura inteira do PDF nem detecta malware. A leitura segura, antivírus e proteção de arquivos virão depois.
 - PostgreSQL e uploads persistidos em volumes locais; backups devem incluir **banco e volume de arquivos juntos**. Transações protegem decisão e histórico, mas banco e sistema de arquivos não compartilham uma transação distribuída: encerramento abrupto durante upload pode deixar um arquivo órfão.
 - As migrações são executadas automaticamente no startup do container da API. Para executar a aplicação fora do Compose, configure `DATABASE_URL`, aplique `alembic upgrade head` e então inicie o Uvicorn.
-- Sem RBAC/OAuth2/OIDC, Prometheus, OpenTelemetry, CI/CD ou Azure Pipeline nesta entrega. Consulte o cronograma para a ordem de implementação.
-
-## O que demonstrar na entrevista
-
-Pydantic valida entradas, restringe tipos e gera JSON Schema/OpenAPI; FastAPI expõe contratos HTTP e Swagger; SQLAlchemy persiste entidades; a decisão humana atualiza status e histórico na mesma transação. O sistema não confunde organização documental com análise por IA, e não apresenta identidade declarada como autenticação.
+- Sem OIDC corporativo, Prometheus, OpenTelemetry, CI/CD ou Azure Pipeline nesta entrega. Consulte o cronograma para a ordem de implementação.

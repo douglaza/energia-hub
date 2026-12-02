@@ -10,6 +10,9 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
 from app.core.config import Settings
+from app.core.security import hash_password
+from app.domain.models import User
+from app.domain.schemas import UserRole
 from main import create_app
 
 load_dotenv()
@@ -32,20 +35,60 @@ def test_database_url():
 def clean_test_database(test_database_url):
     engine = create_engine(test_database_url)
     with engine.begin() as connection:
-        connection.execute(text("TRUNCATE TABLE reviews, documents RESTART IDENTITY CASCADE"))
+        connection.execute(text(
+            "TRUNCATE TABLE refresh_tokens, audit_logs, reviews, documents, users "
+            "RESTART IDENTITY CASCADE"
+        ))
     yield
     engine.dispose()
 
 
 @pytest.fixture
 def settings(tmp_path, test_database_url):
-    return Settings(database_url=test_database_url, upload_dir=tmp_path / "uploads", max_upload_bytes=1024)
+    return Settings(
+        database_url=test_database_url,
+        upload_dir=tmp_path / "uploads",
+        max_upload_bytes=1024,
+        jwt_secret_key="test-signing-key-that-is-at-least-32-chars",
+    )
 
 
 @pytest.fixture
 def client(settings):
     with TestClient(create_app(settings)) as value:
+        with value.app.state.session_factory() as session:
+            session.add(User(
+                username="test-admin",
+                password_hash=hash_password("test-password-123"),
+                role=UserRole.admin.value,
+                is_active=True,
+            ))
+            session.commit()
+        response = value.post(
+            "/login",
+            data={"username": "test-admin", "password": "test-password-123"},
+        )
+        assert response.status_code == 200
+        value.headers.update({"Authorization": f"Bearer {response.json()['access_token']}"})
         yield value
+
+
+@pytest.fixture
+def user_token_factory(client):
+    def create(username, role, password="test-password-123"):
+        with client.app.state.session_factory() as session:
+            session.add(User(
+                username=username,
+                password_hash=hash_password(password),
+                role=UserRole(role).value,
+                is_active=True,
+            ))
+            session.commit()
+        response = client.post("/login", data={"username": username, "password": password})
+        assert response.status_code == 200
+        return response.json()
+
+    return create
 
 
 @pytest.fixture

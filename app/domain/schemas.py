@@ -17,6 +17,12 @@ class DocumentStatus(str, Enum):
     rejected = "rejected"
 
 
+class UserRole(str, Enum):
+    admin = "admin"
+    supervisor = "supervisor"
+    analyst = "analyst"
+
+
 class DocumentCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     title: str = Field(min_length=1, max_length=200)
@@ -41,17 +47,45 @@ class DocumentResponse(BaseModel):
 class HumanReview(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     approved: StrictBool
-    reviewer: str = Field(min_length=1, max_length=120)
     comments: str | None = Field(default=None, max_length=4000)
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+
+
+class RefreshRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    refresh_token: str = Field(min_length=1)
 
 
 class ReviewResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     document_id: int
+    reviewer_user_id: int | None
     approved: bool
     reviewer: str
     comments: str | None
+    created_at: datetime
+
+    @field_validator("created_at")
+    @classmethod
+    def normalize_utc(cls, value: datetime) -> datetime:
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+class AuditLogResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    event_type: str
+    actor_user_id: int | None
+    actor_username: str | None
+    target_type: str | None
+    target_id: str | None
+    details: dict | None
     created_at: datetime
 
     @field_validator("created_at")

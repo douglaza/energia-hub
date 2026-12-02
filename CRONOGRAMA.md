@@ -26,21 +26,22 @@ Este roadmap prioriza fundamentos de engenharia antes de IA: persistência, segu
 
 **Aceite:** migração reproduzível em banco vazio; API e banco sobem pelo Compose; consultas, uploads e decisões concorrentes funcionam em PostgreSQL.
 
-## Fase 3 — Segurança e Governança: 3–4 dias (estimativa anterior)
+## Fase 3 — Segurança e Governança (concluída)
 
 **Objetivo:** proteger os endpoints e tornar a identidade, autorização e trilha de auditoria verificáveis antes de adicionar IA.
 
-**Implementar:**
+**Entregue:**
 
-- JWT e endpoints `/login` e `/refresh`.
-- OAuth2 Password Flow do FastAPI para a primeira versão; posteriormente, integração com Azure AD ou Keycloak.
-- RBAC com perfis `Admin`, `Supervisor` e `Analista`.
-- Tabela `audit_logs` para eventos como `document_uploaded`, `analysis_requested`, `review_approved` e `review_rejected`.
-- Registrar a decisão humana e seu evento de auditoria atomicamente; não confiar em identidade declarada no corpo da requisição.
+- OAuth2 Password Flow e JWT HS256 nos endpoints `/login` e `/refresh`; access token de 15 minutos e refresh token de 7 dias com rotação de uso único persistida.
+- Hash de senhas com Argon2 e criação de contas por CLI, sem cadastro público.
+- RBAC: Admin tem acesso completo; Supervisor consulta documentos, decide revisões e consulta auditoria; Analista cadastra/consulta documentos sem poder decidir.
+- Tabela `audit_logs` com eventos de criação/upload, autenticação, rotação de refresh token e decisões de revisão.
+- Reviewer derivado da identidade autenticada; decisão humana e evento de auditoria gravados na mesma transação.
+- Consulta paginada de auditoria restrita a Admin e Supervisor.
 
 **Demonstra:** OAuth2, JWT, RBAC, segurança, governança e auditoria.
 
-**Aceite:** identidade do revisor derivada da sessão autenticada; permissões por perfil testadas; eventos de auditoria consultáveis e sem conteúdo sensível desnecessário.
+**Aceite:** identidade do revisor derivada da sessão autenticada; permissões por perfil testadas; eventos de auditoria consultáveis e sem conteúdo sensível desnecessário. Eventos de análise serão adicionados na fase que implementar análise.
 
 ## Fase 4 — Workflow Corporativo (State Machine)
 
@@ -148,7 +149,7 @@ class AnalysisResult(BaseModel):
 
 1. ✅ Fase 1 — MVP
 2. ✅ Fase 2 — PostgreSQL + Alembic + Docker
-3. Fase 3 — OAuth2 + JWT + RBAC + Auditoria
+3. ✅ Fase 3 — OAuth2 + JWT + RBAC + Auditoria
 4. Fase 4 — Workflow Corporativo (State Machine)
 5. Fase 5 — IA Generativa (Structured Output)
 6. Fase 6 — Tool Calling
@@ -159,8 +160,8 @@ class AnalysisResult(BaseModel):
 
 ## Dependências e decisões pendentes
 
-- Escolher provedor OIDC (Azure AD ou Keycloak), gestão de chaves JWT e política de refresh.
-- Definir matriz de permissões e critérios de auditoria com responsáveis do negócio.
+- Integrar provedor OIDC (Azure AD ou Keycloak) e gestão corporativa de chaves antes de produção.
+- Definir retenção e exportação dos eventos de auditoria com responsáveis do negócio.
 - Selecionar provedor LLM, limites de custo e política de tratamento de dados.
 - Obter documentos autorizados para avaliação e definir retenção.
 - Configurar ambiente de deploy, secrets e acesso ao Azure DevOps.

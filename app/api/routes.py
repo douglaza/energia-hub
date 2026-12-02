@@ -2,16 +2,23 @@ from pathlib import Path
 from uuid import uuid4
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
-from app.api.dependencies import get_document_service
-from app.domain.schemas import DocumentCreate, DocumentResponse, DocumentStatus, DocumentType, HumanReview, ReviewResponse
+from app.api.dependencies import get_current_user, get_document_service, require_roles
+from app.domain.models import User
+from app.domain.schemas import DocumentCreate, DocumentResponse, DocumentStatus, DocumentType, HumanReview, ReviewResponse, UserRole
 from app.services.document_service import DocumentService
 
 router = APIRouter(prefix="/documents", tags=["Documentos"])
+ALL_ROLES = (UserRole.admin, UserRole.supervisor, UserRole.analyst)
+REVIEW_ROLES = (UserRole.admin, UserRole.supervisor)
 
 
 @router.post("", response_model=DocumentResponse, status_code=201)
-def create_document(payload: DocumentCreate, service: DocumentService = Depends(get_document_service)):
-    return service.create(payload)
+def create_document(
+    payload: DocumentCreate,
+    user: User = Depends(require_roles(*ALL_ROLES)),
+    service: DocumentService = Depends(get_document_service),
+):
+    return service.create(payload, user)
 
 
 @router.post("/upload", response_model=DocumentResponse, status_code=201)
@@ -20,6 +27,7 @@ async def upload_document(
     title: str = Form(min_length=1, max_length=200),
     document_type: DocumentType = Form(),
     file: UploadFile = File(),
+    user: User = Depends(require_roles(*ALL_ROLES)),
     service: DocumentService = Depends(get_document_service),
 ):
     title = title.strip()
@@ -44,7 +52,12 @@ async def upload_document(
                 output.write(chunk)
             if total == 0:
                 raise HTTPException(status_code=422, detail="Arquivo vazio.")
-        return service.create(DocumentCreate(title=title, document_type=document_type), filename, storage_name)
+        return service.create(
+            DocumentCreate(title=title, document_type=document_type),
+            user,
+            filename,
+            storage_name,
+        )
     except Exception:
         destination.unlink(missing_ok=True)
         raise
@@ -57,18 +70,28 @@ def list_documents(
     status: DocumentStatus | None = None,
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=100),
+    _: User = Depends(get_current_user),
     service: DocumentService = Depends(get_document_service),
 ):
     return service.repository.list(status.value if status is not None else None, offset, limit)
 
 
 @router.get("/{document_id}", response_model=DocumentResponse)
-def get_document(document_id: int, service: DocumentService = Depends(get_document_service)):
+def get_document(
+    document_id: int,
+    _: User = Depends(get_current_user),
+    service: DocumentService = Depends(get_document_service),
+):
     return service.get(document_id)
 
 
 @router.get("/{document_id}/file", response_class=FileResponse)
-def download_document(document_id: int, request: Request, service: DocumentService = Depends(get_document_service)):
+def download_document(
+    document_id: int,
+    request: Request,
+    _: User = Depends(get_current_user),
+    service: DocumentService = Depends(get_document_service),
+):
     document = service.get(document_id)
     if document.storage_name is None:
         raise HTTPException(status_code=404, detail="Documento cadastrado sem arquivo.")
@@ -79,11 +102,20 @@ def download_document(document_id: int, request: Request, service: DocumentServi
 
 
 @router.post("/{document_id}/review", response_model=DocumentResponse)
-def review_document(document_id: int, payload: HumanReview, service: DocumentService = Depends(get_document_service)):
-    return service.review(document_id, payload)
+def review_document(
+    document_id: int,
+    payload: HumanReview,
+    user: User = Depends(require_roles(*REVIEW_ROLES)),
+    service: DocumentService = Depends(get_document_service),
+):
+    return service.review(document_id, payload, user)
 
 
 @router.get("/{document_id}/reviews", response_model=list[ReviewResponse])
-def review_history(document_id: int, service: DocumentService = Depends(get_document_service)):
+def review_history(
+    document_id: int,
+    _: User = Depends(get_current_user),
+    service: DocumentService = Depends(get_document_service),
+):
     service.get(document_id)
     return service.repository.reviews(document_id)
