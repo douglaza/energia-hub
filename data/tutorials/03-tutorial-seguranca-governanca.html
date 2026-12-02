@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Tutorial didático da Fase 3: OAuth2, JWT, RBAC, refresh tokens e auditoria no EnergIA Document Review Hub.">
+  <title>Fase 3 - Segurança e Governança | EnergIA Document Review Hub</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #19332f;
+      --muted: #526761;
+      --paper: #f5f8f5;
+      --card: #fff;
+      --green: #176b52;
+      --green-light: #e5f3ed;
+      --blue: #e9f1fb;
+      --orange: #fff2df;
+      --line: #d7e2dc;
+      --shadow: 0 12px 32px rgb(25 51 47 / 7%);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 16px/1.7 "Segoe UI", Arial, sans-serif;
+    }
+    a { color: var(--green); }
+    .hero {
+      padding: 4rem max(1.25rem, calc((100% - 1040px) / 2));
+      background: linear-gradient(135deg, #123f35, #176b52 65%, #36876a);
+      color: #fff;
+    }
+    .hero .eyebrow {
+      margin: 0 0 .7rem;
+      color: #c7eadb;
+      font-size: .85rem;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+    h1 { max-width: 800px; margin: 0; font-size: clamp(2.2rem, 6vw, 4rem); line-height: 1.08; }
+    .hero p { max-width: 740px; margin: 1.2rem 0 0; color: #e4f2eb; font-size: 1.15rem; }
+    .layout {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 760px);
+      gap: 2rem;
+      max-width: 1040px;
+      margin: 2rem auto 5rem;
+      padding: 0 1.25rem;
+    }
+    nav {
+      position: sticky;
+      top: 1rem;
+      align-self: start;
+      padding: 1rem;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--card);
+    }
+    nav strong { display: block; margin: 0 0 .5rem; }
+    nav a {
+      display: block;
+      padding: .3rem 0;
+      color: var(--muted);
+      font-size: .92rem;
+      text-decoration: none;
+    }
+    nav a:hover, nav a:focus { color: var(--green); text-decoration: underline; }
+    main { min-width: 0; }
+    section, .intro-card {
+      margin-bottom: 1.25rem;
+      padding: clamp(1.2rem, 3vw, 2rem);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: var(--card);
+      box-shadow: var(--shadow);
+    }
+    h2 { margin: 0 0 .85rem; font-size: 1.65rem; line-height: 1.25; }
+    h3 { margin: 1.5rem 0 .45rem; font-size: 1.15rem; }
+    p { margin: .65rem 0; }
+    .lead { color: var(--muted); font-size: 1.08rem; }
+    .small { color: var(--muted); font-size: .92rem; }
+    .note, .warning, .analogy { margin: 1rem 0; padding: 1rem 1.1rem; border-radius: 12px; }
+    .note { border-left: 4px solid var(--green); background: var(--green-light); }
+    .warning { border-left: 4px solid #d9902f; background: var(--orange); }
+    .analogy { border: 1px solid #c9d9ed; background: var(--blue); }
+    .diagram {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: .55rem;
+      margin: 1.4rem 0;
+    }
+    .box {
+      flex: 1;
+      min-width: 0;
+      padding: .9rem .65rem;
+      border: 1px solid #b9d6c9;
+      border-radius: 12px;
+      background: #f3faf6;
+      text-align: center;
+    }
+    .box b { display: block; color: var(--green); }
+    .box span { display: block; margin-top: .25rem; color: var(--muted); font-size: .85rem; }
+    .arrow { align-self: center; color: var(--green); font-size: 1.4rem; font-weight: 700; }
+    .stack { display: grid; gap: .55rem; margin: 1.25rem 0; }
+    .stack .box { text-align: left; }
+    .stack .down { color: var(--green); text-align: center; font-weight: 700; }
+    .steps { padding-left: 1.3rem; }
+    .steps li { padding-left: .35rem; margin: .6rem 0; }
+    code, pre { font-family: Consolas, "Courier New", monospace; }
+    code {
+      padding: .12rem .32rem;
+      border-radius: 5px;
+      background: #eef2ef;
+      font-size: .92em;
+      overflow-wrap: anywhere;
+    }
+    pre {
+      overflow-x: auto;
+      padding: 1rem;
+      border-radius: 12px;
+      background: #18332f;
+      color: #eef8f1;
+      font-size: .9rem;
+      line-height: 1.55;
+    }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .94rem; }
+    th, td { padding: .7rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: var(--green); }
+    footer {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 0 1.25rem 2rem;
+      color: var(--muted);
+      font-size: .9rem;
+    }
+    @media (max-width: 760px) {
+      .layout { grid-template-columns: 1fr; }
+      nav { position: static; }
+      nav a { display: inline-block; margin-right: .8rem; }
+      .diagram { flex-direction: column; }
+      .arrow { transform: rotate(90deg); line-height: 1; }
+    }
+    @media print {
+      body { background: #fff; }
+      .hero { padding: 2rem; print-color-adjust: exact; }
+      .layout { display: block; margin: 1rem auto; }
+      nav { display: none; }
+      section, .intro-card { break-inside: avoid; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <p class="eyebrow">EnergIA Document Review Hub · Guia para iniciantes</p>
+    <h1>Fase 3 - Segurança e Governança</h1>
+    <p>Como o sistema identifica a pessoa usuária, verifica suas permissões, renova sessões e registra ações importantes sem tirar a decisão humana do processo.</p>
+  </header>
+
+  <div class="layout">
+    <nav aria-label="Índice do tutorial">
+      <strong>Neste tutorial</strong>
+      <a href="#objetivo">O que mudou</a>
+      <a href="#arquitetura">Fluxo de autenticação</a>
+      <a href="#configuracao">Preparar e criar usuários</a>
+      <a href="#tokens">Login, JWT e refresh</a>
+      <a href="#perfis">Perfis e permissões</a>
+      <a href="#auditoria">Revisão e auditoria</a>
+      <a href="#testes">Testar e conhecer limites</a>
+    </nav>
+
+    <main>
+      <div class="intro-card">
+        <p class="lead"><strong>Em uma frase:</strong> senha comprova a identidade no login, o JWT acompanha as chamadas autenticadas, o perfil limita as ações e a auditoria registra eventos importantes.</p>
+        <p>Esta fase protege a API e torna as decisões atribuíveis a uma conta. Ela não inclui Azure AD/Keycloak nem processamento por IA.</p>
+      </div>
+
+      <section id="objetivo">
+        <h2>1. O que mudou desde a Fase 2?</h2>
+        <p>Antes, qualquer pessoa que alcançasse a API podia acessar documentos e enviar um nome de revisor no pedido. Agora as rotas de documentos exigem autenticação. O servidor usa a conta associada ao token para identificar quem fez uma revisão, em vez de confiar em um nome enviado pelo navegador.</p>
+        <div class="analogy">
+          <strong>Autenticação e autorização não são a mesma coisa</strong>
+          <p>Autenticação pergunta “quem está fazendo o pedido?”. Autorização pergunta “essa pessoa pode executar esta ação?”. O login autentica; o perfil Admin, Supervisor ou Analista participa da autorização.</p>
+        </div>
+        <div class="note"><strong>O princípio humano continua:</strong> documentos nascem como <code>pending_review</code>. Só Admin ou Supervisor podem registrar uma decisão explícita; leitura, login e automações não aprovam documentos.</div>
+      </section>
+
+      <section id="arquitetura">
+        <h2>2. Como as partes se conectam?</h2>
+        <div class="diagram" role="img" aria-label="A pessoa entra com usuário e senha, recebe tokens e envia o token de acesso nas chamadas">
+          <div class="box"><b>Login</b><span>Usuário e senha</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>FastAPI</b><span>Confere identidade e perfil</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>Tokens</b><span>Acesso e renovação</span></div>
+        </div>
+        <div class="stack">
+          <div class="box"><b>Credenciais</b><span>A senha é verificada contra o hash Argon2 guardado no banco.</span></div>
+          <div class="down" aria-hidden="true">↓</div>
+          <div class="box"><b>JWT de acesso</b><span>Assinado pelo servidor; enviado como Bearer token nas rotas protegidas.</span></div>
+          <div class="down" aria-hidden="true">↓</div>
+          <div class="box"><b>Dependência de autenticação</b><span>Valida assinatura/expiração e busca a conta ativa no PostgreSQL.</span></div>
+          <div class="down" aria-hidden="true">↓</div>
+          <div class="box"><b>RBAC e serviço</b><span>Verificam o perfil antes da operação de negócio.</span></div>
+        </div>
+        <p>O OpenAPI conhece o fluxo OAuth2 por meio de <code>OAuth2PasswordBearer</code>, com <code>/login</code> como endpoint de token. Por isso, o botão **Authorize** do Swagger pode fazer login e enviar o Bearer token automaticamente.</p>
+      </section>
+
+      <section id="configuracao">
+        <h2>3. Preparar o segredo e criar usuários</h2>
+        <p>JWT é assinado, não criptografado: quem possui um token pode ler seus campos. A assinatura permite ao servidor detectar alterações, mas depende de uma chave secreta protegida. Gere uma chave local e nunca a versione:</p>
+        <pre><code>cp .env.example .env
+openssl rand -hex 32
+# Copie a saída para JWT_SECRET_KEY no .env.
+# Substitua também change-me-local pela senha local do PostgreSQL.
+docker compose up --build -d</code></pre>
+        <p>A chave do modelo <code>.env.example</code> é apenas um placeholder e a aplicação a rejeita. O Compose entrega <code>JWT_SECRET_KEY</code> à API; o código não tem chave padrão. Não compartilhe o `.env` nem coloque tokens em commits, tickets ou capturas.</p>
+        <h3>Criar o primeiro Admin</h3>
+        <p>Depois que o container da API estiver iniciado e as migrações aplicadas, crie a conta local pela CLI:</p>
+        <pre><code>docker compose exec api python -m app.cli create-user --username admin --role admin</code></pre>
+        <p>O terminal solicita a senha duas vezes sem exibi-la. Ela deve ter entre 12 e 128 caracteres; a CLI grava apenas o hash Argon2. Os usernames são normalizados e os perfis aceitos são <code>admin</code>, <code>supervisor</code> e <code>analyst</code>. Não existe cadastro público nem endpoint de criação de usuário.</p>
+        <p>Se executar Python no host, configure o mesmo `.env`, aplique <code>python -m alembic upgrade head</code> e rode <code>python -m app.cli create-user --username admin --role admin</code> antes de iniciar Uvicorn.</p>
+      </section>
+
+      <section id="tokens">
+        <h2>4. Login, access token e refresh token</h2>
+        <p><code>POST /login</code> recebe um formulário OAuth2 (<code>username</code> e <code>password</code>), e não JSON. A senha nunca é devolvida; após validar o hash, o servidor responde com dois tokens:</p>
+        <pre><code>{
+  "access_token": "&lt;jwt-de-acesso&gt;",
+  "refresh_token": "&lt;jwt-de-renovacao&gt;",
+  "token_type": "bearer"
+}</code></pre>
+        <table>
+          <thead><tr><th>Token</th><th>Duração</th><th>Uso</th></tr></thead>
+          <tbody>
+            <tr><td>Access</td><td>15 minutos</td><td>Enviar em <code>Authorization: Bearer &lt;access_token&gt;</code> para acessar a API.</td></tr>
+            <tr><td>Refresh</td><td>7 dias</td><td>Enviar somente a <code>POST /refresh</code> para obter uma nova dupla.</td></tr>
+          </tbody>
+        </table>
+        <p>O access token usa HS256 e carrega identificador de usuário, tipo, identificador único e datas de emissão/expiração. O servidor valida assinatura e validade e consulta o usuário ativo no banco; o perfil não é aceito do cliente.</p>
+        <h3>Renovar sem reutilizar o refresh antigo</h3>
+        <p>Envie o refresh token atual no corpo JSON. A API grava o novo refresh token e revoga o anterior na mesma transação; uma segunda tentativa de usar o token antigo recebe <code>401</code>.</p>
+        <pre><code>POST /refresh
+Content-Type: application/json
+
+{"refresh_token": "&lt;refresh-token-atual&gt;"}</code></pre>
+        <div class="warning"><strong>Proteja os dois tokens.</strong> Não os coloque em URL, logs ou repositório. O refresh token é de uso único; guarde a nova resposta para a próxima renovação. Se credenciais forem expostas, altere a chave e trate os tokens como comprometidos.</div>
+      </section>
+
+      <section id="perfis">
+        <h2>5. Perfis e permissões (RBAC)</h2>
+        <p>RBAC significa controle de acesso baseado em perfil. A rota verifica o usuário autenticado e compara o perfil armazenado no banco com os perfis autorizados para aquela ação.</p>
+        <table>
+          <thead><tr><th>Perfil</th><th>Documentos</th><th>Decidir revisão</th><th>Consultar auditoria</th><th>Provisionar conta</th></tr></thead>
+          <tbody>
+            <tr><td><code>admin</code></td><td>Consultar e cadastrar</td><td>Sim</td><td>Sim</td><td>CLI, não pela API</td></tr>
+            <tr><td><code>supervisor</code></td><td>Consultar e cadastrar</td><td>Sim</td><td>Sim</td><td>CLI, não pela API</td></tr>
+            <tr><td><code>analyst</code></td><td>Consultar e cadastrar</td><td>Não</td><td>Não</td><td>CLI, não pela API</td></tr>
+          </tbody>
+        </table>
+        <p>Todos os perfis autenticados podem consultar documentos; o Supervisor e o Admin podem aprovar/rejeitar. Uma chamada autenticada, mas sem permissão, recebe <code>403</code>. Uma chamada sem token válido recebe <code>401</code>.</p>
+      </section>
+
+      <section id="auditoria">
+        <h2>6. Identidade de revisão e trilha de auditoria</h2>
+        <p>O corpo de <code>POST /documents/{id}/review</code> contém somente decisão e comentário. Não existe campo <code>reviewer</code> de entrada: o serviço deriva username e ID do usuário autenticado, e o repositório grava decisão, histórico e evento na mesma transação PostgreSQL.</p>
+        <pre><code>{
+  "approved": true,
+  "comments": "Conferência manual concluída."
+}</code></pre>
+        <p>A tabela <code>audit_logs</code> registra, entre outros, <code>document_created</code>, <code>document_uploaded</code>, <code>login_succeeded</code>, <code>login_failed</code>, <code>refresh_token_rotated</code>, <code>review_approved</code>, <code>review_rejected</code> e <code>user_created</code>. Não registra senha, token nem conteúdo do PDF. Eventos de análise só existirão quando a análise for implementada.</p>
+        <p>Admin e Supervisor consultam <code>GET /audit-logs</code>, com filtros opcionais <code>event_type</code> e paginação por <code>offset</code>/<code>limit</code>. Analista não pode consultar a trilha.</p>
+        <div class="note"><strong>Governança:</strong> auditoria registra quem fez uma ação e quando. Ela não transforma análise automática em aprovação; toda decisão de revisão continua explícita e humana.</div>
+      </section>
+
+      <section id="testes">
+        <h2>7. Testar e conhecer os limites</h2>
+        <p>Abra <code>http://127.0.0.1:8000/docs</code>, clique em **Authorize** e entre com uma conta criada pela CLI. O Swagger envia o access token nas chamadas protegidas. Teste os perfis: Analista deve receber <code>403</code> ao tentar revisar ou consultar auditoria; Supervisor/Admin podem revisar e consultar auditoria.</p>
+        <p>Para validar a suíte no banco dedicado:</p>
+        <pre><code>docker compose up -d postgres
+python -m pip install -r requirements-dev.txt
+python -m pytest</code></pre>
+        <p>Os testes cobrem login, permissões, rotação de refresh, identidade do revisor e atomicidade da auditoria. Nunca aponte <code>TEST_DATABASE_URL</code> para seu banco de desenvolvimento.</p>
+        <div class="warning"><strong>Limites desta fase:</strong> o Password Flow é uma solução local inicial, sem integração OIDC, rate limiting, logout ou recuperação de senha. Para produção, use TLS, gestão de segredos e um provedor de identidade como Azure AD ou Keycloak. Configure também políticas de retenção e backup para a auditoria.</div>
+        <p>Veja o <a href="../../README.md">README para comandos e explicação resumida da autenticação</a>, o <a href="../../CONTEXT.md">contexto arquitetural</a> e o <a href="../../CRONOGRAMA.md">roadmap das próximas fases</a>.</p>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <p>Guia da Fase 3 do EnergIA Document Review Hub. Para a persistência e Docker, consulte também o <a href="02-tutorial-postgresql-alembic-docker.html">tutorial da Fase 2</a>.</p>
+  </footer>
+</body>
+</html>

@@ -2,23 +2,26 @@
 
 ## Visão geral
 
-EnergIA Document Review Hub é um pacote Python independente para um MVP local de cadastro e revisão humana de documentos do setor elétrico. Não é uma aplicação que roda no Lovable. Nesta fase, o sistema cadastra documentos, recebe e disponibiliza PDFs, lista e consulta registros, e guarda uma decisão humana explícita.
+EnergIA Document Review Hub é um pacote Python independente, executado localmente com FastAPI, PostgreSQL e Docker Compose. O sistema cadastra documentos, armazena PDFs e registra decisões de revisão feitas por pessoas autenticadas. Esta entrega inclui autenticação, autorização por perfil e auditoria; não é uma aplicação Lovable.
 
-Não há processamento por IA, OCR, extração de conteúdo, análise regulatória, autenticação ou implantação em nuvem. O nome de revisor recebido pela API é declarado pelo solicitante, não uma identidade verificada. O produto não deve ser exposto à rede nem usado com documentos sensíveis sem implementar e revisar controles de segurança.
+Não há processamento por IA, OCR, extração de conteúdo, análise regulatória ou implantação corporativa OIDC. O fluxo usa OAuth2 Password Flow para contas locais e deve ser integrado a um provedor OIDC e a uma gestão de segredos antes de uso em produção.
 
 ## Componentes e responsabilidades
 
-- `main.py`: fábrica da aplicação FastAPI, endpoint de saúde e ciclo de vida. No início da aplicação, cria o diretório de uploads e configura engine e fábrica de sessões; a criação/evolução do schema é responsabilidade das migrações Alembic. No encerramento, libera a engine. Importar o módulo define a aplicação, mas não cria diretórios nem conecta ao banco.
-- `app/api/routes.py`: endpoints HTTP, parâmetros e validação de uploads. Não deve conter decisões de negócio nem SQL.
-- `app/api/dependencies.py`: injeta uma sessão SQLAlchemy por requisição e monta o serviço com seu repositório.
-- `app/domain/schemas.py`: schemas Pydantic v2, enums, validação e formatos de entrada/saída.
-- `app/domain/models.py`: modelos ORM SQLAlchemy para documentos e revisões.
-- `app/services/document_service.py`: regras de negócio, como criar documentos pendentes, localizar documentos e rejeitar revisão repetida.
-- `app/repositories/document_repository.py`: operações SQL para cadastro, consulta, listagem e gravação atômica do status e do histórico de revisão.
-- `app/core/config.py`: configurações via `pydantic-settings` e `.env`.
+- `main.py`: fábrica da aplicação, ciclo de vida e endpoint de saúde; valida a chave JWT e configura engine/sessões no startup. Importar o módulo não cria diretórios nem conecta ao banco.
+- `app/api/routes.py`: rotas de documentos, validação HTTP e upload; todas exigem usuário autenticado. Não deve conter SQL.
+- `app/api/auth_routes.py`: endpoints `/login`, `/refresh` e `/audit-logs`.
+- `app/api/dependencies.py`: injeta sessão por requisição, resolve usuário pelo access token e aplica dependências de autorização por perfil.
+- `app/domain/schemas.py`: schemas Pydantic v2, enums, validação e formatos de entrada/saída. `HumanReview` não aceita um nome de revisor enviado pelo cliente.
+- `app/domain/models.py`: modelos ORM de `Document`, `Review`, `User`, `RefreshToken` e `AuditLog`.
+- `app/core/security.py`: hash/validação de senha, normalização de username e validação de `JWT_SECRET_KEY`.
+- `app/core/config.py`: configurações via `pydantic-settings` e `.env`, incluindo segredo JWT e durações dos tokens.
 - `app/core/database.py`: configuração da engine PostgreSQL/psycopg e sessões SQLAlchemy.
-- `migrations/`: histórico versionado de schema com Alembic.
-- PostgreSQL: banco principal em Docker Compose; `data/uploads/`: PDFs enviados com nomes internos gerados (volume no Compose).
+- `app/services/`: regras de documentos, autenticação e acesso à auditoria.
+- `app/repositories/`: SQL para documentos, usuários/tokens e auditoria; a gravação da decisão e seu evento de auditoria é atômica.
+- `app/cli.py`: provisiona contas locais sem cadastro público; solicita a senha sem exibi-la.
+- `migrations/`: histórico versionado do schema via Alembic.
+- PostgreSQL: persistência em Docker Compose; `data/uploads/`: PDFs com nomes internos gerados, em volume persistente.
 - `tests/`: testes pytest com banco PostgreSQL dedicado e diretórios temporários para uploads.
 
 Fluxo de dependências:
@@ -27,74 +30,81 @@ Fluxo de dependências:
 Cliente / Swagger UI
         |
         v
-FastAPI (rotas e validação Pydantic)
+FastAPI (autenticação, autorização, validação Pydantic)
         |
         v
-Serviço (regras de negócio)
+Serviços (regras de negócio)
         |
         v
-Repositório (SQLAlchemy / consultas SQL)
+Repositórios (SQLAlchemy / consultas SQL)
         |
-        +----> PostgreSQL (metadados e revisões)
+        +----> PostgreSQL (documentos, usuários, tokens, revisões e auditoria)
         |
-        +----> diretório local (PDFs)
+        +----> diretório/volume de uploads (PDFs)
 ```
+
+## Autenticação e autorização
+
+- `POST /login` recebe `username` e `password` como formulário OAuth2; senhas são armazenadas com Argon2.
+- A resposta inclui um JWT de acesso (15 minutos) e um refresh token (7 dias). A chave HS256 vem de `JWT_SECRET_KEY`, deve ter ao menos 32 caracteres aleatórios e não pode ser o placeholder do `.env.example`.
+- `POST /refresh` recebe o refresh token no corpo JSON. A rotação é de uso único: o token anterior é revogado e uma nova dupla é emitida; o `jti` do refresh token fica persistido no PostgreSQL.
+- Endpoints de documentos exigem `Authorization: Bearer <access_token>`. Usuários e perfil são resolvidos no banco; payloads não definem identidade.
+- Admin acessa todos os recursos da API; Supervisor consulta documentos, decide revisões e consulta auditoria; Analista cadastra/consulta documentos, sem decidir revisões nem consultar auditoria.
+- Contas são criadas pela CLI, sem endpoint público de registro. O comando de criação registra `user_created`.
+- `/audit-logs` é acessível a Admin e Supervisor; registra `document_created`, `document_uploaded`, eventos de autenticação/refresh e `review_approved`/`review_rejected`. Conteúdo de documentos, senhas e tokens não são incluídos nos eventos.
 
 ## Fluxo principal e invariantes
 
-1. Cadastro com `POST /documents` ou `POST /documents/upload` valida os dados na API e cria todo documento como `pending_review`.
-2. Upload aceita PDF com extensão adequada, assinatura inicial `%PDF-`, tamanho não vazio e até `MAX_UPLOAD_BYTES` (10 MiB por padrão). É uma validação básica, não uma inspeção integral nem antivírus. O arquivo fica na pasta local com nome interno aleatório; nome original e metadados são persistidos.
-3. Consultas e downloads não mudam o status.
-4. `POST /documents/{id}/review` recebe booleano estrito, nome declarado do revisor e comentário opcional. O serviço aplica as regras; o repositório atualiza apenas um documento ainda pendente e insere o registro de revisão na mesma transação. Uma revisão concorrente ou repetida não pode sobrescrever a decisão existente.
-5. Os status válidos são `pending_review`, `approved` e `rejected`. A decisão atual é final; reabertura/versionamento não fazem parte do MVP.
-6. O histórico e o status ficam no mesmo banco/transação. O PDF fica no sistema de arquivos: não existe transação única entre banco e disco. Em interrupções abruptas, pode ser necessário inspecionar armazenamento e banco.
-7. PostgreSQL e arquivos persistem em volumes Docker entre reinicializações. Um backup deve incluir o banco e o volume de uploads juntos.
+1. `POST /documents` e `POST /documents/upload` exigem autenticação e criam todo documento como `pending_review`.
+2. Upload aceita PDF com extensão adequada, assinatura inicial `%PDF-`, conteúdo não vazio e até `MAX_UPLOAD_BYTES` (10 MiB por padrão). É validação básica, não inspeção integral nem antivírus. O arquivo usa nome interno aleatório; metadados são persistidos.
+3. Consultas e downloads não mudam status. A autorização de documento é a mesma para os três perfis autenticados.
+4. `POST /documents/{id}/review` aceita `approved` booleano estrito e comentário opcional. Somente Admin/Supervisor podem chamar. O username e o ID do revisor vêm do usuário autenticado; serviço aplica as regras e o repositório grava status, histórico e auditoria na mesma transação.
+5. Os status válidos são `pending_review`, `approved` e `rejected`. Uma decisão repetida ou concorrente não sobrescreve a primeira. Reabertura/versionamento não fazem parte do escopo atual.
+6. Documentos sempre nascem pendentes; automação nunca aprova. Eventos futuros de análise, como `analysis_requested`, só devem surgir quando uma análise for implementada e não podem substituir a decisão humana.
+7. PostgreSQL e uploads persistem em volumes Docker. Um backup deve incluir banco e volume de arquivos; banco e filesystem não compartilham uma transação distribuída.
 
 ## Ferramentas e execução
 
-- Python 3.11+.
-- FastAPI para a API HTTP e OpenAPI; `/docs` expõe o Swagger UI e `/redoc` a documentação alternativa.
-- Pydantic v2 para validação de schemas.
-- SQLAlchemy para ORM, engine, sessões e persistência; PostgreSQL com psycopg.
-- Alembic para migrações do schema; Docker Compose para API e banco.
-- Uvicorn para servir a aplicação local.
-- `pydantic-settings` para configuração, incluindo `.env`; `python-multipart` para upload multipart.
-- pytest e HTTPX para testes da API.
+- Python 3.11+; FastAPI, Pydantic v2, SQLAlchemy 2.1, PostgreSQL/psycopg e Alembic.
+- PyJWT para tokens; `pwdlib[argon2]` para hash; `python-multipart` para formulários/upload; Uvicorn para servir a API.
+- Docker Compose executa API e banco; `/docs` expõe Swagger UI e `/redoc` a documentação alternativa.
+- pytest e HTTPX para testes; `TEST_DATABASE_URL` deve apontar ao banco PostgreSQL dedicado `energia_test`.
 
-Execução recomendada pelo Docker Compose:
+Configure `.env` antes de iniciar: copie `.env.example`, gere uma chave com `openssl rand -hex 32` e substitua o placeholder `JWT_SECRET_KEY`; também troque a senha local de PostgreSQL. O Compose aplica migrações e inicia a API. Em seguida, crie o primeiro usuário:
 
 ```bash
-cp .env.example .env
 docker compose up --build -d
+docker compose exec api python -m app.cli create-user --username admin --role admin
 ```
 
-O container da API aplica `alembic upgrade head` e inicia Uvicorn. Abra `http://127.0.0.1:8000/docs`. Para acompanhar o startup, use `docker compose logs -f api`; para parar sem apagar os dados, use `docker compose down` (sem `-v`).
-
-Para executar Uvicorn no host durante o desenvolvimento, suba apenas o banco com `docker compose up -d postgres`, instale `requirements.txt`, execute `python -m alembic upgrade head` e depois `python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000`. O `.env` usa `localhost` para essa conexão; no Compose, a API usa o hostname de serviço `postgres`. Não inicie simultaneamente o serviço `api` do Compose, pois ambos tentariam ocupar a porta 8000.
-
-Para executar os testes, configure `.env`, suba o PostgreSQL e rode `python -m pip install -r requirements-dev.txt` e `python -m pytest`; `TEST_DATABASE_URL` deve apontar ao banco dedicado `energia_test`.
+Para executar Uvicorn no host, suba só `postgres` com `docker compose up -d postgres`, instale `requirements.txt`, aplique `python -m alembic upgrade head`, crie usuário com `python -m app.cli create-user ...` e inicie Uvicorn. No host, `DATABASE_URL` usa `localhost`; no Compose, a API usa o hostname `postgres`. Não inicie também o serviço `api` do Compose quando Uvicorn já ocupar a porta 8000.
 
 ## Regras para mudanças futuras
 
 - Manter validação HTTP nos schemas Pydantic/rotas, decisões nos serviços e SQL nos repositórios.
 - Todos os documentos devem nascer como `pending_review`; nunca adicionar aprovação automática.
-- Registrar mudança de decisão e seu histórico de forma atômica. Preservar a proteção contra decisões repetidas/concorrentes.
-- Configurar recursos durante o startup da aplicação e injetar sessões por requisição. Imports não devem conectar/criar banco ou diretórios.
-- Manter explícitos os erros de domínio/HTTP; não substituir erros por respostas de sucesso ou defaults silenciosos.
-- Criar testes focados para novos comportamentos e executar os testes existentes relacionados; manter testes de persistência no PostgreSQL.
+- Registrar mudança de decisão, histórico e evento de auditoria na mesma transação. Preservar a proteção contra decisões repetidas/concorrentes.
+- Nunca confiar em identidade ou perfil enviados no corpo da requisição; derivar ambos da conta autenticada.
+- Restringir endpoints novos por autenticação e perfil; não criar cadastro público ou devolver hashes, tokens ou segredos.
+- Configurar recursos durante o startup e injetar sessões por requisição. Imports não devem conectar/criar banco ou diretórios.
+- Manter explícitos erros de domínio/HTTP; não substituir erros por sucesso ou defaults silenciosos.
+- Criar testes focados para novos comportamentos e executar os testes existentes relacionados; persistência deve ser testada com PostgreSQL.
 - Toda mudança de schema deve incluir uma migração Alembic revisável. A API não deve criar schema via `create_all`.
 
 ## Endpoints atuais
 
-| Método | Caminho | Função |
+| Método | Caminho | Acesso / função |
 |---|---|---|
-| GET | `/health` | Verificar se o processo responde |
-| POST | `/documents` | Cadastrar metadados sem arquivo |
-| POST | `/documents/upload` | Cadastrar e armazenar PDF |
-| GET | `/documents` | Listar com filtro de status e paginação |
-| GET | `/documents/{document_id}` | Consultar documento |
-| GET | `/documents/{document_id}/file` | Baixar PDF armazenado |
-| POST | `/documents/{document_id}/review` | Registrar decisão humana |
-| GET | `/documents/{document_id}/reviews` | Consultar histórico da revisão |
+| GET | `/health` | Público; verificar se o processo responde |
+| POST | `/login` | Público; OAuth2 Password Flow, emite tokens |
+| POST | `/refresh` | Público com refresh token; rotaciona token |
+| GET | `/audit-logs` | Admin/Supervisor; consulta paginada |
+| POST | `/documents` | Autenticado; cadastrar metadados |
+| POST | `/documents/upload` | Autenticado; cadastrar e armazenar PDF |
+| GET | `/documents` | Autenticado; listar com filtro e paginação |
+| GET | `/documents/{document_id}` | Autenticado; consultar documento |
+| GET | `/documents/{document_id}/file` | Autenticado; baixar PDF |
+| POST | `/documents/{document_id}/review` | Admin/Supervisor; decisão humana explícita |
+| GET | `/documents/{document_id}/reviews` | Autenticado; histórico da revisão |
 
-Mais detalhes de uso, erros e fases futuras estão no `README.md` e `CRONOGRAMA.md`.
+Mais detalhes de uso estão no `README.md`; o tutorial de segurança está em `data/tutorials/03-tutorial-seguranca-governanca.html` e as fases futuras em `CRONOGRAMA.md`.

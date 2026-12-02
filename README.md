@@ -8,6 +8,7 @@ Python 3.11+, verificado com Python 3.13. PostgreSQL persiste os dados, Alembic 
 
 - [Tutorial didático da Fase 1 - MVP local](data/tutorials/01-tutorial-mvp-local.html): visão geral da arquitetura e das tecnologias, com exemplos para iniciantes.
 - [Tutorial didático da Fase 2 - PostgreSQL, Alembic e Docker](data/tutorials/02-tutorial-postgresql-alembic-docker.html): explica a persistência corporativa e as formas de executar a API.
+- [Tutorial didático da Fase 3 - Segurança e Governança](data/tutorials/03-tutorial-seguranca-governanca.html): explica login, JWT, refresh, perfis, auditoria e provisionamento de usuários.
 - [Contexto do projeto](CONTEXT.md): responsabilidades dos componentes, invariantes e orientações para futuras mudanças.
 
 ## Execução rápida
@@ -91,7 +92,17 @@ Tipos: `contract`, `technical_report`, `service_order`, `regulatory_opinion`, `c
 | POST | `/documents/{id}/review` | Aprovação/rejeição explícita |
 | GET | `/documents/{id}/reviews` | Histórico da decisão |
 
-Todos os endpoints de documentos exigem Bearer token. Admin e Supervisor podem aprovar/rejeitar; Analista pode cadastrar, enviar e consultar documentos, mas não decidir revisões. Os três perfis podem consultar documentos. Somente Admin e Supervisor consultam auditoria. Tokens de acesso duram 15 minutos; refresh tokens duram 7 dias e são revogados ao serem rotacionados.
+## Como funciona a autenticação
+
+1. **Provisionar a conta:** não há cadastro público. Crie o primeiro Admin pela CLI após subir a API; informe a senha quando o terminal solicitar. Ela não é exibida e o banco recebe apenas um hash Argon2.
+2. **Fazer login:** `POST /login` recebe `username` e `password` como formulário `application/x-www-form-urlencoded` (OAuth2 Password Flow). No Swagger, use **Authorize** e informe as credenciais provisionadas. A resposta contém `access_token`, `refresh_token` e `token_type`.
+3. **Acessar a API:** envie `Authorization: Bearer <access_token>`. O Swagger gerencia esse header depois do Authorize. Todas as rotas de documentos exigem autenticação; `/health` e `/login` são públicos. `/refresh` não exige access token, mas exige um refresh token válido.
+4. **Renovar a sessão:** o access token expira em 15 minutos. Envie o refresh token atual em `POST /refresh` como JSON (`{"refresh_token":"..."}`). A API devolve uma nova dupla de tokens e revoga o refresh anterior, que não pode ser reutilizado. Refresh tokens expiram em 7 dias.
+5. **Identidade e permissões:** o revisor é identificado pelo usuário autenticado, nunca por um campo `reviewer` enviado pelo cliente. Admin pode acessar os recursos da API; Supervisor consulta documentos, decide revisões e consulta auditoria; Analista pode cadastrar/consultar documentos, mas não decidir nem consultar auditoria. O provisionamento de contas permanece restrito à CLI.
+
+`JWT_SECRET_KEY` deve ser um segredo aleatório com pelo menos 32 caracteres. Gere-o com `openssl rand -hex 32`, coloque o valor no `.env` e nunca o versione. O fluxo de senha local é adequado ao ambiente de desenvolvimento deste projeto; produção deve usar TLS, gestão de segredos e um provedor OIDC como Azure AD ou Keycloak.
+
+O endpoint `GET /audit-logs` é restrito a Admin e Supervisor e aceita `event_type`, `offset` e `limit`. Upload/criação, autenticação, rotação de refresh e decisões humanas geram eventos sem incluir senha, token ou conteúdo do documento.
 
 Erros: **401** credencial ausente/inválida ou refresh já utilizado, **403** perfil sem permissão, **404** documento/arquivo inexistente, **409** decisão já registrada, **413** upload acima do limite, **415** extensão/assinatura inadequada, **422** dados inválidos ou arquivo vazio. Falhas inesperadas de infraestrutura retornam 500 e devem ser diagnosticadas no terminal. Não há retentativa automática.
 
