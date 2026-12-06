@@ -7,10 +7,17 @@ import pytesseract
 
 
 @dataclass(frozen=True)
+class ExtractedPdfPage:
+    page_number: int
+    text: str
+
+
+@dataclass(frozen=True)
 class ExtractedPdfText:
     text: str
     extraction_method: str
     ocr_pages: list[int]
+    pages: list[ExtractedPdfPage]
 
 
 class PdfExtractionError(Exception):
@@ -66,6 +73,7 @@ class PdfTextExtractor:
                 )
 
             page_texts: list[str] = []
+            extracted_pages: list[ExtractedPdfPage] = []
             ocr_pages: list[int] = []
             character_count = 0
             for page_number, page in enumerate(document, start=1):
@@ -115,6 +123,7 @@ class PdfTextExtractor:
                         ocr_pages=ocr_pages,
                     )
                 page_texts.append(text)
+                extracted_pages.append(ExtractedPdfPage(page_number, text))
                 character_count += separator_length + len(text)
 
             extracted_text = "\n\n".join(text for text in page_texts if text).strip()
@@ -126,4 +135,9 @@ class PdfTextExtractor:
                     extraction_method=extraction_method,
                     ocr_pages=ocr_pages,
                 )
-            return ExtractedPdfText(extracted_text, extraction_method, ocr_pages)
+            return ExtractedPdfText(
+                extracted_text,
+                extraction_method,
+                ocr_pages,
+                extracted_pages,
+            )

@@ -125,12 +125,40 @@
     }
     pre {
       overflow-x: auto;
-      padding: 1rem;
+      margin: 0;
+      padding: 2.8rem 1rem 1rem;
       border-radius: 12px;
       background: #18332f;
       color: #eef8f1;
       font-size: .9rem;
       line-height: 1.55;
+    }
+    .code-example { position: relative; margin: 1rem 0; }
+    pre code {
+      display: block;
+      padding: 0;
+      border-radius: 0;
+      background: transparent;
+      color: inherit;
+      font-size: inherit;
+      overflow-wrap: normal;
+    }
+    .copy-button {
+      position: absolute;
+      top: .5rem;
+      right: .5rem;
+      border: 1px solid #b9d6c9;
+      border-radius: 7px;
+      padding: .35rem .65rem;
+      background: #e5f3ed;
+      color: #19332f;
+      font: 600 .85rem "Segoe UI", Arial, sans-serif;
+      cursor: pointer;
+    }
+    .copy-button:hover, .copy-button:focus-visible {
+      background: #fff;
+      outline: 2px solid #36876a;
+      outline-offset: 2px;
     }
     table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .94rem; }
     th, td { padding: .7rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
@@ -155,6 +183,7 @@
       .hero { padding: 2rem; print-color-adjust: exact; }
       .layout { display: block; margin: 1rem auto; }
       nav { display: none; }
+      .copy-button { display: none; }
       section, .intro-card { break-inside: avoid; box-shadow: none; }
     }
   </style>
@@ -303,5 +332,60 @@
   <footer>
     <p>Guia da Fase 4 do EnergIA Document Review Hub. Para autenticação, perfis e auditoria, consulte o <a href="03-tutorial-seguranca-governanca.html">tutorial da Fase 3</a>.</p>
   </footer>
+  <script>
+    async function copyText(text) {
+      if (navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return;
+        } catch {}
+      }
+
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.setAttribute("readonly", "");
+      textarea.setAttribute("aria-hidden", "true");
+      textarea.tabIndex = -1;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.append(textarea);
+      textarea.select();
+      const copied = document.execCommand("copy");
+      textarea.remove();
+      if (!copied) throw new Error("Clipboard copy failed.");
+    }
+
+    document.querySelectorAll("pre").forEach((pre) => {
+      const code = pre.querySelector("code");
+      if (!code) return;
+
+      const wrapper = document.createElement("div");
+      wrapper.className = "code-example";
+      pre.before(wrapper);
+      wrapper.append(pre);
+
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "copy-button";
+      button.textContent = "Copiar";
+      button.setAttribute("aria-label", "Copiar bloco de código");
+      button.setAttribute("aria-live", "polite");
+      button.addEventListener("click", async () => {
+        try {
+          await copyText(code.textContent);
+          button.textContent = "Copiado!";
+          button.setAttribute("aria-label", "Código copiado para a área de transferência");
+        } catch {
+          button.textContent = "Use Ctrl+C";
+          button.setAttribute("aria-label", "Falha ao copiar. Selecione o código e use Ctrl+C.");
+        }
+        window.setTimeout(() => {
+          button.textContent = "Copiar";
+          button.setAttribute("aria-label", "Copiar bloco de código");
+        }, 2000);
+      });
+      wrapper.append(button);
+    });
+  </script>
 </body>
 </html>

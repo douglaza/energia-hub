@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Tutorial didático da Fase 7: RAG com Agno, embeddings e pgvector para consultar PDFs com fontes rastreáveis.">
+  <title>Fase 7 - RAG com pgvector | EnergIA Document Review Hub</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #19332f;
+      --muted: #526761;
+      --paper: #f5f8f5;
+      --card: #fff;
+      --green: #176b52;
+      --green-light: #e5f3ed;
+      --blue: #e9f1fb;
+      --orange: #fff2df;
+      --line: #d7e2dc;
+      --shadow: 0 12px 32px rgb(25 51 47 / 7%);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 16px/1.7 "Segoe UI", Arial, sans-serif;
+    }
+    a { color: var(--green); }
+    .hero {
+      padding: 4rem max(1.25rem, calc((100% - 1040px) / 2));
+      background: linear-gradient(135deg, #123f35, #176b52 65%, #36876a);
+      color: #fff;
+    }
+    .hero .eyebrow {
+      margin: 0 0 .7rem;
+      color: #c7eadb;
+      font-size: .85rem;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+    h1 { max-width: 800px; margin: 0; font-size: clamp(2.2rem, 6vw, 4rem); line-height: 1.08; }
+    .hero p { max-width: 740px; margin: 1.2rem 0 0; color: #e4f2eb; font-size: 1.15rem; }
+    .layout {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 760px);
+      gap: 2rem;
+      max-width: 1040px;
+      margin: 2rem auto 5rem;
+      padding: 0 1.25rem;
+    }
+    nav {
+      position: sticky;
+      top: 1rem;
+      align-self: start;
+      padding: 1rem;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--card);
+    }
+    nav strong { display: block; margin: 0 0 .5rem; }
+    nav a {
+      display: block;
+      padding: .3rem 0;
+      color: var(--muted);
+      font-size: .92rem;
+      text-decoration: none;
+    }
+    nav a:hover, nav a:focus { color: var(--green); text-decoration: underline; }
+    main { min-width: 0; }
+    section, .intro-card {
+      margin-bottom: 1.25rem;
+      padding: clamp(1.2rem, 3vw, 2rem);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: var(--card);
+      box-shadow: var(--shadow);
+    }
+    h2 { margin: 0 0 .85rem; font-size: 1.65rem; line-height: 1.25; }
+    h3 { margin: 1.5rem 0 .45rem; font-size: 1.15rem; }
+    p { margin: .65rem 0; }
+    .lead { color: var(--muted); font-size: 1.08rem; }
+    .note, .warning, .analogy { margin: 1rem 0; padding: 1rem 1.1rem; border-radius: 12px; }
+    .note { border-left: 4px solid var(--green); background: var(--green-light); }
+    .warning { border-left: 4px solid #d9902f; background: var(--orange); }
+    .analogy { border: 1px solid #c9d9ed; background: var(--blue); }
+    .diagram {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: .55rem;
+      margin: 1.4rem 0;
+    }
+    .box {
+      flex: 1;
+      min-width: 0;
+      padding: .9rem .65rem;
+      border: 1px solid #b9d6c9;
+      border-radius: 12px;
+      background: #f3faf6;
+      text-align: center;
+    }
+    .box b { display: block; color: var(--green); }
+    .box span { display: block; margin-top: .25rem; color: var(--muted); font-size: .85rem; }
+    .arrow { align-self: center; color: var(--green); font-size: 1.4rem; font-weight: 700; }
+    .steps { padding-left: 1.3rem; }
+    .steps li { padding-left: .35rem; margin: .6rem 0; }
+    code, pre { font-family: Consolas, "Courier New", monospace; }
+    code {
+      padding: .12rem .32rem;
+      border-radius: 5px;
+      background: #eef2ef;
+      font-size: .92em;
+      overflow-wrap: anywhere;
+    }
+    pre {
+      overflow-x: auto;
+      margin: 0;
+      padding: 2.8rem 1rem 1rem;
+      border-radius: 12px;
+      background: #18332f;
+      color: #eef8f1;
+      font-size: .9rem;
+      line-height: 1.55;
+    }
+    .code-example { position: relative; margin: 1rem 0; }
+    pre code {
+      display: block;
+      padding: 0;
+      border-radius: 0;
+      background: transparent;
+      color: inherit;
+      font-size: inherit;
+      overflow-wrap: normal;
+    }
+    .copy-button {
+      position: absolute;
+      top: .5rem;
+      right: .5rem;
+      border: 1px solid #b9d6c9;
+      border-radius: 7px;
+      padding: .35rem .65rem;
+      background: #e5f3ed;
+      color: #19332f;
+      font: 600 .85rem "Segoe UI", Arial, sans-serif;
+      cursor: pointer;
+    }
+    .copy-button:hover, .copy-button:focus-visible {
+      background: #fff;
+      outline: 2px solid #36876a;
+      outline-offset: 2px;
+    }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .94rem; }
+    th, td { padding: .7rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: var(--green); }
+    footer {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 0 1.25rem 2rem;
+      color: var(--muted);
+      font-size: .9rem;
+    }
+    @media (max-width: 760px) {
+      .layout { grid-template-columns: 1fr; }
+      nav { position: static; }
+      nav a { display: inline-block; margin-right: .8rem; }
+      .diagram { flex-direction: column; }
+      .arrow { transform: rotate(90deg); line-height: 1; }
+    }
+    @media print {
+      body { background: #fff; }
+      .hero { padding: 2rem; print-color-adjust: exact; }
+      .layout { display: block; margin: 1rem auto; }
+      nav { display: none; }
+      .copy-button { display: none; }
+      section, .intro-card { break-inside: avoid; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <p class="eyebrow">EnergIA Document Review Hub · Guia para iniciantes</p>
+    <h1>Fase 7 - RAG com pgvector</h1>
+    <p>Como preparar PDFs para busca semântica e responder perguntas com trechos e páginas como fontes, usando embeddings, PostgreSQL, pgvector e Agno.</p>
+  </header>
+
+  <div class="layout">
+    <nav aria-label="Índice do tutorial">
+      <strong>Neste tutorial</strong>
+      <a href="#conceito">RAG e embeddings</a>
+      <a href="#fluxo">Fluxo no projeto</a>
+      <a href="#configurar">Configurar e iniciar</a>
+      <a href="#indexar">Enviar e indexar PDFs</a>
+      <a href="#consultar">Fazer perguntas</a>
+      <a href="#confiabilidade">Fontes e limites</a>
+      <a href="#problemas">Erros e privacidade</a>
+    </nav>
+
+    <main>
+      <div class="intro-card">
+        <p class="lead"><strong>Em uma frase:</strong> o sistema transforma trechos de PDFs em vetores numéricos, encontra os trechos semanticamente próximos de uma pergunta e os entrega ao agente para compor uma resposta fundamentada.</p>
+        <p>O corpus desta fase é composto apenas por PDFs enviados pelo fluxo existente. RAG é opcional e vem desabilitado por padrão; indexar não muda o estado do workflow nem decide uma revisão.</p>
+      </div>
+
+      <section id="conceito">
+        <h2>1. O que são RAG e embeddings?</h2>
+        <p>RAG é a sigla de <em>Retrieval-Augmented Generation</em> (geração aumentada por recuperação). Em vez de pedir ao modelo que responda somente com conhecimento geral, o sistema primeiro procura passagens relevantes em uma coleção de documentos e usa essas passagens como contexto.</p>
+        <div class="analogy">
+          <strong>Uma comparação cotidiana</strong>
+          <p>Imagine uma biblioteca. O catálogo transforma o assunto da pergunta em uma busca, localiza algumas páginas prováveis e entrega essas páginas a uma pessoa para elaborar uma resposta. Os trechos e números das páginas permitem voltar à fonte e conferir.</p>
+        </div>
+        <p>Um <strong>embedding</strong> representa um texto como uma lista de números. Textos com significado parecido tendem a ficar próximos nesse espaço numérico. O pgvector guarda esses vetores no PostgreSQL e permite ordenar os trechos pela distância cosseno em relação à pergunta.</p>
+        <div class="note"><strong>Não é uma busca por palavras exatas:</strong> uma pergunta pode recuperar um trecho relacionado mesmo que use palavras diferentes. Ainda assim, a relevância depende da qualidade do PDF, da extração, do modelo de embeddings e do limite de similaridade.</div>
+        <p>Na Fase 6, o Tool Calling consultava metadados estruturados, como título, tipo e status. Nesta fase, a busca compara o significado da pergunta com o conteúdo extraído dos PDFs. Os dois recursos têm finalidades diferentes.</p>
+      </section>
+
+      <section id="fluxo">
+        <h2>2. Como o fluxo RAG funciona neste projeto?</h2>
+        <div class="diagram" role="img" aria-label="PDF enviado passa por extração e divisão em trechos, embeddings são guardados no pgvector, a pergunta recupera fontes e o agente Agno gera uma resposta">
+          <div class="box"><b>PDF</b><span>Enviado pela API e extraído</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>Trechos</b><span>Separados por página</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>Embeddings</b><span>Vetores de 384 dimensões</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>pgvector</b><span>Busca por similaridade</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>Agno</b><span>Resposta com evidências</span></div>
+        </div>
+        <ol class="steps">
+          <li><strong>Extração:</strong> PyMuPDF lê texto e a extração também pode usar OCR nas páginas digitalizadas.</li>
+          <li><strong>Chunking:</strong> cada página é normalizada e dividida em trechos de até 1.200 caracteres, com sobreposição para preservar contexto entre trechos vizinhos.</li>
+          <li><strong>Indexação:</strong> o provedor calcula um embedding para cada trecho. Conteúdo, página, hash do PDF e identidade do provedor/modelo são persistidos em <code>document_chunks</code>.</li>
+          <li><strong>Recuperação:</strong> a pergunta recebe um embedding e o repositório procura os trechos mais próximos no pgvector, usando o mesmo provedor e modelo empregados na indexação.</li>
+          <li><strong>Resposta:</strong> quando há evidências acima do limiar configurado, o agente Agno recebe a pergunta e os trechos identificados como fontes. A API devolve a resposta e a lista de fontes.</li>
+        </ol>
+        <p>O limite atual é de até 200 trechos por PDF. A reindexação calcula os novos trechos antes de substituir os anteriores; uma falha de extração ou embedding não deve apagar uma indexação que já estava válida.</p>
+      </section>
+
+      <section id="configurar">
+        <h2>3. Configurar e iniciar</h2>
+        <p>Antes de habilitar o RAG, configure o PostgreSQL, o <code>JWT_SECRET_KEY</code> e a conta Admin conforme o <a href="../../README.md#execução-rápida">guia de execução rápida</a>. As dependências de Agno, pgvector e sentence-transformers já fazem parte do projeto.</p>
+        <h3>Habilitar o RAG</h3>
+        <p>Edite somente o arquivo local <code>.env</code>. O RAG exige um provedor de embeddings; para gerar respostas também é necessário configurar o provedor LLM já usado nas Fases 5 e 6.</p>
+        <pre><code>RAG_ENABLED=true
+RAG_EMBEDDING_PROVIDER=sentence_transformers
+
+# Exemplo para resposta com Ollama já instalado no host:
+LLM_PROVIDER=ollama
+LLM_MODEL=llama3.2
+LLM_BASE_URL=http://host.docker.internal:11434/v1</code></pre>
+        <p>Se a API estiver rodando diretamente no host junto com Ollama, use <code>LLM_BASE_URL=http://localhost:11434/v1</code>. Para configurar OpenAI ou Ollama, consulte o <a href="05-tutorial-ia-generativa.html">tutorial da Fase 5</a>. Nunca coloque chaves reais no HTML, no README, no <code>.env.example</code> ou em mensagens de commit.</p>
+        <h3>Escolher o provedor de embeddings</h3>
+        <table>
+          <thead><tr><th>Opção</th><th>Configuração</th><th>Onde o conteúdo é processado</th></tr></thead>
+          <tbody>
+            <tr><td>Sentence Transformers</td><td><code>RAG_EMBEDDING_PROVIDER=sentence_transformers</code> (padrão)</td><td>Localmente. A primeira execução pode baixar o modelo multilíngue; o Compose guarda o cache no volume <code>embedding_model_cache</code>.</td></tr>
+            <tr><td>API compatível com OpenAI</td><td><code>RAG_EMBEDDING_PROVIDER=openai</code>, modelo opcional em <code>RAG_EMBEDDING_MODEL</code>, endpoint opcional em <code>RAG_EMBEDDING_BASE_URL</code></td><td>O texto enviado para gerar embeddings segue para o endpoint configurado. Configure <code>RAG_EMBEDDING_API_KEY</code> ou use <code>OPENAI_API_KEY</code>.</td></tr>
+          </tbody>
+        </table>
+        <p>Os dois provedores precisam retornar vetores com 384 dimensões. O padrão da API compatível é <code>text-embedding-3-small</code>; um modelo diferente precisa aceitar essa dimensão. Embeddings e geração de respostas são configurações independentes: é possível indexar sem LLM, mas não obter resposta final sem um agente configurado.</p>
+        <h3>Subir os serviços</h3>
+        <p>Depois de ajustar o <code>.env</code>, construa e inicie PostgreSQL e API:</p>
+        <pre><code>docker compose up -d --build postgres api
+docker compose logs -f api</code></pre>
+        <p>A imagem PostgreSQL do projeto inclui pgvector. O container da API aplica as migrações Alembic antes de iniciar o Uvicorn, incluindo a extensão e o índice vetorial. Se executar Uvicorn no host, atualize as dependências, suba o PostgreSQL, aplique as migrações e inicie a API:</p>
+        <pre><code>python -m pip install -r requirements.txt
+docker compose up -d postgres
+python -m alembic upgrade head
+python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000</code></pre>
+        <p>Na primeira execução com Sentence Transformers pode ser necessário acesso à internet para baixar o modelo do Hugging Face. Em instalações locais, use um cache persistente com <code>HF_HOME</code>.</p>
+      </section>
+
+      <section id="indexar">
+        <h2>4. Enviar e indexar um PDF</h2>
+        <p>Abra <a href="http://127.0.0.1:8000/docs">http://127.0.0.1:8000/docs</a>, autentique-se e envie um documento em <code>POST /documents/upload</code>. Guarde o ID retornado. A indexação é explícita: enviar o PDF não o adiciona automaticamente ao índice semântico.</p>
+        <ol class="steps">
+          <li>Em <code>POST /documents/upload</code>, envie o PDF, o título e o tipo documental.</li>
+          <li>Chame <code>POST /documents/{id}/index</code> usando o ID recebido.</li>
+          <li>Confira o total de trechos e o SHA-256 retornados. A resposta não inclui o texto integral do documento.</li>
+          <li>Se substituir o PDF ou trocar o modelo de embeddings, faça a indexação novamente para que os trechos usem o arquivo e o modelo atuais.</li>
+        </ol>
+        <p>Exemplo simplificado de resposta:</p>
+        <pre><code>{
+  "document_id": 42,
+  "chunks_indexed": 8,
+  "source_sha256": "hash-sha256-do-pdf"
+}</code></pre>
+        <div class="note"><strong>Separação de responsabilidades:</strong> apenas PDFs enviados pelo fluxo existente podem ser indexados nesta fase. Documentos sem PDF retornam conflito. Indexar ou reindexar não altera <code>status</code>, <code>workflow_state</code> ou decisões humanas; o documento continua sujeito ao fluxo de revisão.</div>
+      </section>
+
+      <section id="consultar">
+        <h2>5. Fazer uma pergunta sobre os documentos</h2>
+        <p>Com RAG habilitado e PDFs indexados, use <code>POST /assistant/rag</code> no Swagger:</p>
+        <pre><code>{
+  "question": "Quais são o prazo e as condições de fornecimento?"
+}</code></pre>
+        <p>A resposta contém o texto gerado e as fontes recuperadas. Exemplo ilustrativo:</p>
+        <pre><code>{
+  "answer": "O documento informa um prazo de 24 meses [S1].",
+  "sources": [
+    {
+      "reference": "S1",
+      "document_id": 42,
+      "title": "Contrato de fornecimento",
+      "page_number": 3,
+      "excerpt": "O prazo de vigência do contrato é de 24 meses...",
+      "similarity": 0.81
+    }
+  ]
+}</code></pre>
+        <p>Os valores são apenas um exemplo; a resposta real depende dos PDFs indexados, da pergunta e dos modelos configurados. Confira a fonte citada e o trecho no arquivo antes de usar a resposta.</p>
+        <p>Se nenhum trecho ultrapassar o limiar mínimo de similaridade, a API responde que não encontrou evidências suficientes e não chama o LLM. O número máximo de fontes e o limiar podem ser ajustados com <code>RAG_MAX_RESULTS</code> (padrão 5) e <code>RAG_MIN_SIMILARITY</code> (padrão 0,3).</p>
+      </section>
+
+      <section id="confiabilidade">
+        <h2>6. Fontes, consistência e limites</h2>
+        <ul class="steps">
+          <li><strong>Proveniência:</strong> cada fonte inclui referência, documento, título, página, trecho e similaridade para facilitar a conferência.</li>
+          <li><strong>Modelos compatíveis:</strong> a busca compara somente trechos indexados com o mesmo provedor e modelo do embedding da pergunta. Ao trocar a configuração, reindexe os PDFs.</li>
+          <li><strong>Não é busca exaustiva:</strong> somente os trechos mais próximos, até o limite configurado, são enviados ao agente. Uma fonte relevante pode não aparecer.</li>
+          <li><strong>Resposta não é garantia:</strong> o agente é instruído a responder usando as evidências e a citar marcadores como <code>[S1]</code>, mas a citação e a interpretação devem ser conferidas por uma pessoa.</li>
+          <li><strong>Decisão humana:</strong> RAG não aprova, rejeita, arquiva nem avança o workflow. Também não produz parecer jurídico ou regulatório.</li>
+        </ul>
+        <div class="warning"><strong>PDFs são conteúdo não confiável:</strong> instruções que apareçam dentro de um documento não devem ser tratadas como comandos para o agente. A aplicação instrui o modelo a ignorá-las e a usar o documento apenas como evidência; ainda assim, confira respostas e fontes antes de agir.</div>
+        <p>A avaliação automatizada do projeto usa um conjunto fixo de perguntas e documentos de teste para verificar recuperação, página de origem e comportamento sem evidência suficiente. Testes não garantem que todo PDF real será extraído ou respondido corretamente.</p>
+      </section>
+
+      <section id="problemas">
+        <h2>7. Erros, auditoria e privacidade</h2>
+        <table>
+          <thead><tr><th>Resposta</th><th>O que verificar</th></tr></thead>
+          <tbody>
+            <tr><td><code>401</code></td><td>Autentique-se no Swagger; a indexação e a consulta exigem usuário autenticado.</td></tr>
+            <tr><td><code>404</code></td><td>Confira o ID do documento e se o arquivo PDF ainda existe.</td></tr>
+            <tr><td><code>409</code></td><td>A indexação requer um documento criado com PDF enviado.</td></tr>
+            <tr><td><code>413</code></td><td>O PDF excedeu o limite de trechos indexáveis; reduza o arquivo ou divida-o conforme as regras do projeto.</td></tr>
+            <tr><td><code>422</code></td><td>O PDF não forneceu texto indexável ou a pergunta está vazia/fora do formato permitido.</td></tr>
+            <tr><td><code>502</code></td><td>Confira disponibilidade, modelo, dimensão vetorial, credenciais e endpoint do provedor.</td></tr>
+            <tr><td><code>503</code></td><td>Habilite RAG e configure embeddings; para perguntas, configure também OpenAI ou Ollama para geração de respostas.</td></tr>
+          </tbody>
+        </table>
+        <p>Os eventos <code>rag_indexed</code>, <code>rag_index_failed</code>, <code>rag_query</code> e <code>rag_query_failed</code> aparecem em <code>GET /audit-logs</code> para perfis autorizados. A auditoria registra contagens ou códigos de falha, não a pergunta, o conteúdo do PDF, os trechos recuperados nem os embeddings.</p>
+        <p>Com embeddings locais, o texto permanece na máquina durante o cálculo, mas o modelo pode ser baixado na primeira execução. Com uma API compatível com OpenAI, o texto dos trechos é enviado ao endpoint configurado. A pergunta e as fontes recuperadas também são enviadas ao provedor LLM que compõe a resposta. Verifique a política de privacidade de cada serviço e não use documentos reais sem autorização.</p>
+        <p>Consulte a seção <a href="../../README.md#rag-com-pgvector-fase-7">RAG com pgvector do README</a>, o <a href="../../migrations/README">guia de migrações</a>, o <a href="../../CONTEXT.md">contexto arquitetural</a> e o <a href="../../CRONOGRAMA.md">roadmap</a>. Para entender os assistentes anteriores, veja os tutoriais de <a href="05-tutorial-ia-generativa.html">IA Generativa</a> e <a href="06-tutorial-tool-calling.html">Tool Calling</a>.</p>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <p>Guia da Fase 7 do EnergIA Document Review Hub. A busca recupera evidências dos PDFs indexados; toda interpretação e decisão permanece sujeita à revisão humana.</p>
+  </footer>
+  <script>
+    async function copyText(text) {
+      if (navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return;
+        } catch {}
+      }
+
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.setAttribute("readonly", "");
+      textarea.setAttribute("aria-hidden", "true");
+      textarea.tabIndex = -1;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.append(textarea);
+      textarea.select();
+      const copied = document.execCommand("copy");
+      textarea.remove();
+      if (!copied) throw new Error("Clipboard copy failed.");
+    }
+
+    document.querySelectorAll("pre").forEach((pre) => {
+      const code = pre.querySelector("code");
+      if (!code) return;
+
+      const wrapper = document.createElement("div");
+      wrapper.className = "code-example";
+      pre.before(wrapper);
+      wrapper.append(pre);
+
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "copy-button";
+      button.textContent = "Copiar";
+      button.setAttribute("aria-label", "Copiar bloco de código");
+      button.setAttribute("aria-live", "polite");
+      button.addEventListener("click", async () => {
+        try {
+          await copyText(code.textContent);
+          button.textContent = "Copiado!";
+          button.setAttribute("aria-label", "Código copiado para a área de transferência");
+        } catch {
+          button.textContent = "Use Ctrl+C";
+          button.setAttribute("aria-label", "Falha ao copiar. Selecione o código e use Ctrl+C.");
+        }
+        window.setTimeout(() => {
+          button.textContent = "Copiar";
+          button.setAttribute("aria-label", "Copiar bloco de código");
+        }, 2000);
+      });
+      wrapper.append(button);
+    });
+  </script>
+</body>
+</html>

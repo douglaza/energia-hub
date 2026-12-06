@@ -25,6 +25,13 @@ class Settings(BaseSettings):
     max_analysis_text_chars: int = Field(default=40000, gt=0)
     ocr_languages: str = "por+eng"
     ocr_page_timeout_seconds: int = Field(default=30, gt=0, le=300)
+    rag_enabled: bool = False
+    rag_embedding_provider: Literal["sentence_transformers", "openai"] = "sentence_transformers"
+    rag_embedding_model: str | None = Field(default=None, min_length=1, max_length=200)
+    rag_embedding_base_url: str | None = None
+    rag_embedding_api_key: SecretStr | None = None
+    rag_max_results: int = Field(default=5, ge=1, le=10)
+    rag_min_similarity: float = Field(default=0.3, ge=-1, le=1)
 
     @model_validator(mode="after")
     def validate_llm_configuration(self):
@@ -33,4 +40,14 @@ class Settings(BaseSettings):
             or not self.openai_api_key.get_secret_value().strip()
         ):
             raise ValueError("OPENAI_API_KEY is required when LLM_PROVIDER=openai.")
+        if self.rag_enabled and self.rag_embedding_provider == "openai":
+            embedding_api_key = self.rag_embedding_api_key or self.openai_api_key
+            if (
+                embedding_api_key is None
+                or not embedding_api_key.get_secret_value().strip()
+            ):
+                raise ValueError(
+                    "RAG_EMBEDDING_API_KEY or OPENAI_API_KEY is required when "
+                    "RAG_EMBEDDING_PROVIDER=openai and RAG_ENABLED=true."
+                )
         return self

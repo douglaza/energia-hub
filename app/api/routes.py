@@ -7,6 +7,7 @@ from app.api.dependencies import (
     get_current_user,
     get_document_service,
     require_roles,
+    get_rag_service,
 )
 from app.domain.models import User
 from app.domain.schemas import (
@@ -16,6 +17,7 @@ from app.domain.schemas import (
     DocumentStatus,
     DocumentType,
     HumanReview,
+    RagIndexResponse,
     ReviewResponse,
     UserRole,
     WorkflowState,
@@ -23,6 +25,7 @@ from app.domain.schemas import (
 )
 from app.services.analysis_service import AnalysisService
 from app.services.document_service import DocumentService
+from app.services.rag_service import RagService
 
 router = APIRouter(prefix="/documents", tags=["Documentos"])
 ALL_ROLES = (UserRole.admin, UserRole.supervisor, UserRole.analyst)
@@ -140,6 +143,15 @@ def list_document_analyses(
     service: AnalysisService = Depends(get_analysis_service),
 ):
     return service.list_analyses(document_id)
+
+
+@router.post("/{document_id}/index", response_model=RagIndexResponse)
+def index_document(
+    document_id: int,
+    user: User = Depends(get_current_user),
+    service: RagService = Depends(get_rag_service),
+):
+    return service.index_document(document_id, user)
 
 
 @router.post("/{document_id}/workflow/transitions", response_model=DocumentResponse)

@@ -126,6 +126,34 @@ class AssistantQueryResponse(BaseModel):
     tools_used: list[str] = Field(max_length=5)
 
 
+class RagQueryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    question: str = Field(min_length=1, max_length=2000)
+
+
+class RagSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reference: str = Field(min_length=2, max_length=8)
+    document_id: int
+    title: str = Field(min_length=1, max_length=200)
+    page_number: int = Field(ge=1)
+    excerpt: str = Field(min_length=1, max_length=1200)
+    similarity: float = Field(ge=-1, le=1)
+
+
+class RagQueryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    answer: str = Field(min_length=1, max_length=10000)
+    sources: list[RagSource] = Field(max_length=10)
+
+
+class RagIndexResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document_id: int
+    chunks_indexed: int = Field(ge=1)
+    source_sha256: str = Field(min_length=64, max_length=64)
+
+
 class SearchDocumentsToolArguments(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     query: str | None = Field(default=None, min_length=1, max_length=200)

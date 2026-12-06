@@ -8,21 +8,21 @@ A análise usa PyMuPDF e, quando necessário, Tesseract OCR; OpenAI ou Ollama po
 
 ## Componentes e responsabilidades
 
-- `main.py`: fábrica da aplicação, ciclo de vida e endpoint de saúde; valida a chave JWT, configura engine/sessões e cria/fecha o cliente LLM no startup. Importar o módulo não cria diretórios nem conecta ao banco.
-- `app/api/routes.py` e `app/api/assistant_routes.py`: rotas de documentos, análise e consulta do assistente, validação HTTP e upload; operações exigem usuário autenticado. Não devem conter SQL.
+- `main.py`: fábrica da aplicação, ciclo de vida e endpoint de saúde; valida a chave JWT, configura engine/sessões, cria/fecha clientes LLM e inicializa embeddings/Agno quando RAG está habilitado. Importar o módulo não cria diretórios nem conecta ao banco.
+- `app/api/routes.py` e `app/api/assistant_routes.py`: rotas de documentos, análise, indexação RAG e consulta do assistente, validação HTTP e upload; operações exigem usuário autenticado. Não devem conter SQL.
 - `app/api/auth_routes.py`: endpoints `/login`, `/refresh` e `/audit-logs`.
-- `app/api/dependencies.py`: injeta sessão por requisição, resolve usuário pelo access token e aplica dependências de autorização por perfil; configura os serviços de documento, análise e tool calling.
-- `app/domain/schemas.py`: schemas Pydantic v2, enums, validação e formatos de entrada/saída. `HumanReview` não aceita um nome de revisor enviado pelo cliente; `AnalysisResult` valida a saída do modelo; argumentos das ferramentas têm schemas restritos.
-- `app/domain/models.py`: modelos ORM de `Document` (com status de revisão e estado de workflow separados), `Analysis` (resultados versionados e proveniência), `Review`, `User`, `RefreshToken` e `AuditLog`.
+- `app/api/dependencies.py`: injeta sessão por requisição, resolve usuário pelo access token e aplica dependências de autorização por perfil; configura os serviços de documento, análise, tool calling e RAG.
+- `app/domain/schemas.py`: schemas Pydantic v2, enums, validação e formatos de entrada/saída. `HumanReview` não aceita um nome de revisor enviado pelo cliente; `AnalysisResult` valida a saída do modelo; schemas RAG limitam perguntas e incluem fontes rastreáveis.
+- `app/domain/models.py`: modelos ORM de `Document` (com status de revisão e estado de workflow separados), `Analysis` (resultados versionados e proveniência), `DocumentChunk` (trecho, página e embedding pgvector), `Review`, `User`, `RefreshToken` e `AuditLog`.
 - `app/core/security.py`: hash/validação de senha, normalização de username e validação de `JWT_SECRET_KEY`.
 - `app/core/config.py`: configurações via `pydantic-settings` e `.env`, incluindo segredo JWT e durações dos tokens.
 - `app/core/database.py`: configuração da engine PostgreSQL/psycopg e sessões SQLAlchemy.
-- `app/services/`: regras de documentos, autenticação, extração de PDF/OCR e orquestração de IA. `tool_calling_service.py` executa somente ferramentas read-only allowlisted, valida argumentos, aplica autorização e registra auditoria.
-- `app/repositories/`: SQL para documentos, análises, usuários/tokens e auditoria; persistência de análise e eventos é transacional.
+- `app/services/`: regras de documentos, autenticação, extração de PDF/OCR, tool calling e RAG. `rag_service.py` coordena extração, chunking por página, embeddings, recuperação com fontes e resposta Agno; `rag_provider.py` encapsula embeddings e agente.
+- `app/repositories/`: SQL para documentos, análises, chunks vetoriais, usuários/tokens e auditoria; a busca pgvector e persistência de chunks ficam em `rag_repository.py`.
 - `app/cli.py`: provisiona contas locais sem cadastro público; solicita a senha sem exibi-la.
 - `migrations/`: histórico versionado do schema via Alembic.
-- PostgreSQL: persistência em Docker Compose; `data/uploads/`: PDFs com nomes internos gerados, em volume persistente.
-- PyMuPDF extrai texto e Tesseract trata páginas digitalizadas; um cliente OpenAI configurado por startup acessa OpenAI ou uma API compatível do Ollama.
+- PostgreSQL com extensão pgvector: persistência em Docker Compose; `data/uploads/`: PDFs com nomes internos gerados, em volume persistente.
+- PyMuPDF extrai texto e Tesseract trata páginas digitalizadas; um cliente OpenAI configurado por startup acessa OpenAI ou uma API compatível do Ollama. Agno e o embedder escolhido só são inicializados no startup quando `RAG_ENABLED=true`.
 - `tests/`: testes pytest com banco PostgreSQL dedicado e diretórios temporários para uploads.
 
 Fluxo de dependências:
@@ -46,6 +46,8 @@ Repositórios (SQLAlchemy / consultas SQL)
         +----> provedor LLM configurado (saída estruturada)
         |
         +----> ferramentas allowlist → repositórios → PostgreSQL
+        |
+        +----> Agno RAG → embeddings → repositório pgvector → fontes por documento/página
 ```
 
 ## Autenticação e autorização
@@ -58,6 +60,7 @@ Repositórios (SQLAlchemy / consultas SQL)
 - Contas são criadas pela CLI, sem endpoint público de registro. O comando de criação registra `user_created`.
 - `/audit-logs` é acessível a Admin e Supervisor; registra `document_created`, `document_uploaded`, `workflow_transitioned`, `analysis_requested`, `analysis_succeeded`, `analysis_failed`, `tool_invoked`, `tool_invocation_denied`, `tool_invocation_failed`, eventos de autenticação/refresh e `review_approved`/`review_rejected`. Conteúdo de documentos, perguntas, argumentos de busca, senhas, tokens e respostas completas do modelo não são incluídos nos eventos.
 - `POST /assistant/query` exige usuário autenticado. As três ferramentas são read-only e respeitam o acesso a metadados já concedido aos perfis autenticados. Chamadas e negações ficam auditadas sem pergunta ou argumentos de busca.
+- `POST /assistant/rag` e `POST /documents/{id}/index` exigem autenticação. RAG usa somente PDFs enviados, registra fontes por página e audita sucesso/falha sem pergunta ou conteúdo. Indexação e respostas não mudam workflow nem status de revisão.
 - Análises de PDF são opcionais (`LLM_PROVIDER=disabled` por padrão); OpenAI exige `OPENAI_API_KEY`, Ollama usa endpoint compatível com API OpenAI. O cliente é criado e fechado no lifespan da aplicação.
 
 ## Workflow, fluxo principal e invariantes
@@ -75,13 +78,15 @@ Repositórios (SQLAlchemy / consultas SQL)
 11. Uma análise válida move `PROCESSING` para `ANALYZED`, mas mantém `status=pending_review`. Falha do provedor, extração ou validação é persistida e retorna erro HTTP explícito; não altera a decisão nem aprova/rejeita documento.
 12. Consultas e downloads não mudam status ou workflow. PostgreSQL e uploads persistem em volumes Docker; um backup deve incluir banco e volume de arquivos, que não compartilham transação distribuída.
 13. `POST /assistant/query` permite somente as ferramentas read-only `search_documents`, `search_contracts` e `get_pending_reviews`. Argumentos são validados por Pydantic, cada invocação é autorizada e auditada, e não há ferramenta para SQL arbitrário ou decisão de revisão.
+14. `POST /documents/{id}/index` extrai o PDF, divide o texto por página e substitui chunks/embeddings em uma transação. `POST /assistant/rag` busca evidências via pgvector e retorna referências, sem alterar estado de workflow ou decisão humana. Com evidência insuficiente, não chama o LLM.
 
 ## Ferramentas e execução
 
-- Python 3.11+; FastAPI, Pydantic v2, SQLAlchemy 2.1, PostgreSQL/psycopg, Alembic, PyMuPDF, pytesseract e cliente OpenAI.
+- Python 3.11+; FastAPI, Pydantic v2, SQLAlchemy 2.1, PostgreSQL/psycopg/pgvector, Alembic, PyMuPDF, pytesseract, Agno e sentence-transformers.
 - PyJWT para tokens; `pwdlib[argon2]` para hash; `python-multipart` para formulários/upload; Uvicorn para servir a API.
 - Docker Compose executa API e banco; `/docs` expõe Swagger UI e `/redoc` a documentação alternativa.
 - Tesseract OCR é instalado na imagem Docker com português e inglês. `LLM_PROVIDER` escolhe `disabled`, `openai` ou `ollama`.
+- `RAG_ENABLED` controla a inicialização do agente Agno e do embedder. Embeddings locais usam Sentence Transformers; embeddings externos podem usar uma API OpenAI-compatible. Ambos devem produzir 384 dimensões para a tabela vetorial.
 - pytest e HTTPX para testes; `TEST_DATABASE_URL` deve apontar ao banco PostgreSQL dedicado `energia_test`.
 
 Configure `.env` antes de iniciar: copie `.env.example`, gere uma chave com `openssl rand -hex 32` e substitua o placeholder `JWT_SECRET_KEY`; também troque a senha local de PostgreSQL. O Compose aplica migrações e inicia a API. Em seguida, crie o primeiro usuário:
@@ -102,6 +107,7 @@ Para executar Uvicorn no host, suba só `postgres` com `docker compose up -d pos
 - Nunca confiar em identidade ou perfil enviados no corpo da requisição; derivar ambos da conta autenticada.
 - Restringir endpoints novos por autenticação e perfil; não criar cadastro público ou devolver hashes, tokens ou segredos.
 - Tool calling deve manter allowlist explícita, argumentos validados, limite de chamadas, autorização por ferramenta e auditoria sem conteúdo sensível. Nunca oferecer ferramentas de aprovação/rejeição ou SQL arbitrário.
+- RAG deve limitar-se a fontes carregadas/autorizadas, preservar documento e página de cada trecho, aplicar limiar de similaridade e declarar evidência insuficiente. Não persistir perguntas ou conteúdo nos logs e nunca produzir decisão automática.
 - Configurar recursos durante o startup e injetar sessões por requisição. Imports não devem conectar/criar banco ou diretórios.
 - Manter explícitos erros de domínio/HTTP; não substituir erros por sucesso ou defaults silenciosos.
 - Criar testes focados para novos comportamentos e executar os testes existentes relacionados; persistência deve ser testada com PostgreSQL.
@@ -116,6 +122,7 @@ Para executar Uvicorn no host, suba só `postgres` com `docker compose up -d pos
 | POST | `/refresh` | Público com refresh token; rotaciona token |
 | GET | `/audit-logs` | Admin/Supervisor; consulta paginada |
 | POST | `/assistant/query` | Autenticado; consulta de documentos via ferramentas read-only |
+| POST | `/assistant/rag` | Autenticado; busca semântica e resposta com fontes |
 | POST | `/documents` | Autenticado; cadastrar metadados |
 | POST | `/documents/upload` | Autenticado; cadastrar e armazenar PDF |
 | GET | `/documents` | Autenticado; listar com filtro e paginação |
@@ -123,6 +130,7 @@ Para executar Uvicorn no host, suba só `postgres` com `docker compose up -d pos
 | GET | `/documents/{document_id}/file` | Autenticado; baixar PDF |
 | POST | `/documents/{document_id}/analysis` | Autenticado; solicitar análise estruturada de PDF |
 | GET | `/documents/{document_id}/analyses` | Autenticado; consultar versões e falhas da análise |
+| POST | `/documents/{document_id}/index` | Autenticado; indexar trechos do PDF no pgvector |
 | POST | `/documents/{document_id}/workflow/transitions` | Autenticado; avançar etapa permitida |
 | POST | `/documents/{document_id}/review` | Admin/Supervisor; decisão humana explícita |
 | GET | `/documents/{document_id}/reviews` | Autenticado; histórico da revisão |

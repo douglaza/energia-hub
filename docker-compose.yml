@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:17-alpine
+    image: pgvector/pgvector:pg17
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-energia}
       POSTGRES_USER: ${POSTGRES_USER:-energia}
@@ -33,13 +33,21 @@ services:
       MAX_ANALYSIS_TEXT_CHARS: ${MAX_ANALYSIS_TEXT_CHARS:-40000}
       OCR_LANGUAGES: ${OCR_LANGUAGES:-por+eng}
       OCR_PAGE_TIMEOUT_SECONDS: ${OCR_PAGE_TIMEOUT_SECONDS:-30}
-      environment:
+      RAG_ENABLED: ${RAG_ENABLED:-false}
+      RAG_EMBEDDING_PROVIDER: ${RAG_EMBEDDING_PROVIDER:-sentence_transformers}
+      RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-}
+      RAG_EMBEDDING_BASE_URL: ${RAG_EMBEDDING_BASE_URL:-}
+      RAG_EMBEDDING_API_KEY: ${RAG_EMBEDDING_API_KEY:-}
+      RAG_MAX_RESULTS: ${RAG_MAX_RESULTS:-5}
+      RAG_MIN_SIMILARITY: ${RAG_MIN_SIMILARITY:-0.3}
+      HF_HOME: /app/data/model_cache
       OLLAMA_BASE_URL: http://host.docker.internal:11434/v1
 
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
       - uploaded_documents:/app/data/uploads
+      - embedding_model_cache:/app/data/model_cache
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -49,3 +57,4 @@ services:
 volumes:
   postgres_data:
   uploaded_documents:
+  embedding_model_cache:

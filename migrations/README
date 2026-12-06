@@ -18,6 +18,10 @@ python -m alembic upgrade head
   e validação dos estados permitidos.
 - `91f2ac7d6e40_add_versioned_document_analyses`: análises documentais versionadas,
   proveniência do PDF, saída estruturada e falhas do processamento.
+- `e47b19d2a6c1_add_rag_document_chunks`: ativa a extensão pgvector e cria a tabela
+  `document_chunks`, com embeddings de 384 dimensões, posição/página do trecho e índice HNSW.
+- `f82d4c610a3b_add_embedding_model_metadata`: registra o provedor/modelo do embedding em
+  cada trecho para impedir buscas cruzadas entre espaços vetoriais incompatíveis.
 
 A migração de Segurança e Governança cria as tabelas `users`, `refresh_tokens`
 e `audit_logs`, além de adicionar `reviews.reviewer_user_id`. Revisões históricas
@@ -39,6 +43,15 @@ resultado e erro. Nenhuma análise altera o status de revisão.
 A Fase 6 não altera o schema: as chamadas das ferramentas reutilizam a tabela
 `audit_logs` existente para registrar sucesso, negação e falha, sem armazenar
 perguntas ou argumentos de busca.
+
+A migração da Fase 7 habilita a extensão PostgreSQL `vector` e cria
+`document_chunks`, com vínculo ao documento, hash do PDF, página, índice do
+trecho, conteúdo, provedor/modelo do embedding e vetor de 384 dimensões. A
+busca filtra pelo provedor e modelo usados para indexar, evitando comparar
+vetores de espaços semânticos diferentes após uma troca de configuração. A
+exclusão do documento remove os trechos em cascata. O índice HNSW acelera a
+busca por distância cosseno. O downgrade remove a tabela e seus índices, mas
+mantém a extensão, que pode ser compartilhada por outros recursos do banco.
 
 ## Criar uma migração
 

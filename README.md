@@ -12,6 +12,7 @@ Python 3.11+, verificado com Python 3.13. PostgreSQL persiste os dados, Alembic 
 - [Tutorial didático da Fase 4 - Workflow Corporativo](data/tutorials/04-tutorial-workflow-corporativo.html): explica a máquina de estados, transições válidas, revisão humana e auditoria.
 - [Tutorial didático da Fase 5 - IA Generativa](data/tutorials/05-tutorial-ia-generativa.html): mostra como instalar e configurar OpenAI ou Ollama, analisar um PDF e interpretar resultados e falhas.
 - [Tutorial didático da Fase 6 - Tool Calling](data/tutorials/06-tutorial-tool-calling.html): explica as ferramentas read-only, o endpoint do assistente, permissões, validação e auditoria.
+- [Tutorial didático da Fase 7 - RAG com pgvector](data/tutorials/07-tutorial-rag-pgvector.html): apresenta embeddings, configuração dos provedores, indexação dos PDFs, busca semântica e interpretação das fontes.
 - [Contexto do projeto](CONTEXT.md): responsabilidades dos componentes, invariantes e orientações para futuras mudanças.
 
 ## Execução rápida
@@ -105,6 +106,7 @@ Tipos: `contract`, `technical_report`, `service_order`, `regulatory_opinion`, `c
 | POST | `/refresh` | Rotaciona o refresh token de uso único |
 | GET | `/audit-logs` | Consulta paginada; Admin e Supervisor |
 | POST | `/assistant/query` | Consulta autenticada a documentos por ferramentas read-only |
+| POST | `/assistant/rag` | Resposta fundamentada em trechos de PDFs indexados |
 | POST | `/documents` | Cadastro de metadados; 201 |
 | POST | `/documents/upload` | Upload multipart de PDF; 201 |
 | GET | `/documents` | Lista, filtros `status`/`workflow_state`, `offset` e `limit` (1–100) |
@@ -112,6 +114,7 @@ Tipos: `contract`, `technical_report`, `service_order`, `regulatory_opinion`, `c
 | GET | `/documents/{id}/file` | Download do PDF |
 | POST | `/documents/{id}/analysis` | Extrai e analisa PDF; cria nova versão de sugestão |
 | GET | `/documents/{id}/analyses` | Lista análises versionadas e falhas |
+| POST | `/documents/{id}/index` | Extrai, divide e indexa PDF para busca semântica |
 | POST | `/documents/{id}/workflow/transitions` | Avança uma transição válida do workflow |
 | POST | `/documents/{id}/review` | Aprovação/rejeição explícita |
 | GET | `/documents/{id}/reviews` | Histórico da decisão |
@@ -130,7 +133,7 @@ O workflow é separado do status de revisão. Um documento novo tem `status=pend
 
 Somente `POST /documents/{id}/review` pode levar `PENDING_REVIEW` a `APPROVED` ou `REJECTED`, gravando decisão, histórico e auditoria atomicamente. Um documento aprovado pode avançar para `ARCHIVED` por Admin ou Supervisor; rejeitado e arquivado são terminais. Transições válidas ficam registradas como `workflow_transitioned` em `audit_logs`.
 
-## IA Generativa (Fase 5)
+## IA Generativa
 
 A análise é opcional e fica desabilitada por padrão (`LLM_PROVIDER=disabled`). As dependências Python da integração (cliente OpenAI, PyMuPDF e pytesseract) já estão em `requirements.txt` e na imagem Docker; **não instale um pacote de IA separado**. O Tesseract é o executável de OCR: ele já vem na imagem Docker, mas precisa ser instalado no sistema operacional quando a API roda diretamente no host.
 
@@ -225,6 +228,47 @@ As ferramentas são somente leitura: não há SQL arbitrário, alteração de wo
 
 Para experimentar, autentique-se no Swagger e use `POST /assistant/query`. A pergunta e os metadados retornados pelas ferramentas são enviados ao provedor LLM configurado; aplique a mesma cautela de privacidade descrita na Fase 5. Se `LLM_PROVIDER=disabled`, a API retorna **503**. As respostas são informativas e não executam nem substituem uma decisão humana.
 
+## RAG com pgvector (Fase 7)
+
+O RAG recupera trechos relevantes dos PDFs enviados ao projeto e fornece essas evidências ao agente Agno. A resposta inclui referências ao documento, página, trecho e similaridade; o agente deve citar os marcadores `[S1]`, `[S2]` presentes na lista de fontes. Nesta entrega, o corpus contém somente PDFs enviados por `POST /documents/upload`; normas ANEEL e procedimentos internos ainda não são ingestados automaticamente.
+
+Para o passo a passo didático de configuração, indexação, consulta e solução de problemas, consulte o [tutorial da Fase 7](data/tutorials/07-tutorial-rag-pgvector.html).
+
+### Habilitar e escolher embeddings
+
+O RAG fica desabilitado por padrão. Defina `RAG_ENABLED=true` no `.env` e escolha um provedor:
+
+| Provedor | Configuração | Tratamento dos dados |
+|---|---|---|
+| Sentence Transformers (padrão) | `RAG_EMBEDDING_PROVIDER=sentence_transformers` | Embeddings calculados localmente pelo modelo multilíngue `paraphrase-multilingual-MiniLM-L12-v2`. A primeira inicialização com RAG habilitado baixa o modelo; Docker persiste o cache no volume `embedding_model_cache`. |
+| API compatível com OpenAI | `RAG_EMBEDDING_PROVIDER=openai`, opcionalmente `RAG_EMBEDDING_BASE_URL`, e `RAG_EMBEDDING_API_KEY` ou `OPENAI_API_KEY` | Envia textos extraídos ao endpoint configurado. Verifique a política de privacidade do provedor. |
+
+O embedding usa 384 dimensões para ambos os provedores. O modelo OpenAI padrão é `text-embedding-3-small`; `RAG_EMBEDDING_MODEL` pode selecionar um modelo compatível que aceite 384 dimensões. O endpoint deve implementar a API de embeddings compatível com OpenAI. Cada trecho registra provedor/modelo, e a busca só compara embeddings da mesma configuração. Após trocar o modelo, reindexe os PDFs para que voltem a participar da busca.
+
+As dependências do Agno, pgvector e sentence-transformers já estão nas dependências do projeto. O serviço PostgreSQL do Compose usa uma imagem com a extensão pgvector; a migração Alembic ativa a extensão e cria a tabela e o índice vetorial. Para aplicar a nova imagem e configuração:
+
+```bash
+docker compose up -d --build postgres api
+docker compose logs -f api
+```
+
+Com Uvicorn no host, atualize as dependências, aplique as migrações e use a imagem PostgreSQL configurada com pgvector. Habilitar o provedor local pode exigir rede para baixar o modelo do Hugging Face na primeira inicialização; use `HF_HOME` e um cache persistente em ambientes sem acesso à internet.
+
+### Indexar e consultar
+
+1. Com `RAG_ENABLED=true`, suba a API e autentique-se no Swagger. Para gerar respostas, configure também `LLM_PROVIDER=openai` ou `LLM_PROVIDER=ollama`, conforme a seção anterior; a indexação pode ser feita sem LLM.
+2. Envie o PDF usando `POST /documents/upload`.
+3. Indexe explicitamente com `POST /documents/{id}/index`. A API extrai texto com PyMuPDF/OCR, divide por página em trechos com sobreposição, gera embeddings e substitui os trechos anteriores do documento atomicamente.
+4. Pergunte em `POST /assistant/rag`:
+
+```json
+{"question": "Quais são as condições e o prazo descritos no contrato?"}
+```
+
+A resposta traz `answer` e `sources`. Cada fonte inclui referência, título, ID do documento, página, trecho e similaridade. Se a busca não encontrar evidências acima do limite configurado, o sistema informa que não há base suficiente e não chama o LLM. O RAG não altera status nem workflow e não aprova, rejeita ou arquiva documentos.
+
+Os eventos `rag_indexed`, `rag_index_failed`, `rag_query` e `rag_query_failed` aparecem em `audit_logs`; não incluem pergunta, conteúdo do PDF, trecho recuperado ou embedding. O endpoint exige autenticação, usa a permissão de leitura já aplicada aos documentos e compartilha as mesmas limitações de privacidade dos provedores escolhidos. A resposta é uma sugestão rastreável, não um parecer oficial, regulatório ou jurídico.
+
 ## Testes
 
 Os testes também usam PostgreSQL, em um banco separado (`energia_test`) criado na primeira inicialização do serviço. Com o `.env` configurado:
@@ -239,7 +283,7 @@ python -m pytest
 
 No Windows PowerShell, ative o ambiente com `.venv\Scripts\Activate.ps1`. As migrações são aplicadas automaticamente ao banco de teste antes da suíte; cada teste limpa os registros no banco dedicado e usa diretório temporário para uploads. Nunca configure `TEST_DATABASE_URL` para apontar ao banco de desenvolvimento.
 
-Os testes cobrem autenticação, rotação de refresh tokens, permissões por perfil, identidade do revisor, auditoria atômica, transições válidas/inválidas e concorrentes, análise versionada, hash de origem, OCR, respostas estruturadas inválidas, falhas do provedor, tool calling, allowlist, validação/autorização/auditoria das ferramentas, estados terminais, HITL, proteção contra sobrescrita, persistência ao reiniciar, upload/download, filtros, uploads inválidos e OpenAPI. `requirements.txt` fixa dependências diretas; `requirements-lock.txt` registra o ambiente completo.
+Os testes cobrem autenticação, rotação de refresh tokens, permissões por perfil, identidade do revisor, auditoria atômica, transições válidas/inválidas e concorrentes, análise versionada, hash de origem, OCR, respostas estruturadas inválidas, falhas do provedor, tool calling, allowlist, validação/autorização/auditoria das ferramentas, indexação e busca vetorial RAG com fontes por página, ausência de evidências suficientes, estados terminais, HITL, proteção contra sobrescrita, persistência ao reiniciar, upload/download, filtros, uploads inválidos e OpenAPI. `requirements.txt` fixa dependências diretas; `requirements-lock.txt` registra o ambiente completo.
 
 ## Estrutura
 
@@ -273,7 +317,7 @@ energia-review-hub/
 - OAuth2 Password Flow com JWT HS256; configure `JWT_SECRET_KEY` com pelo menos 32 caracteres aleatórios. Em produção, use gestão de segredos, rotação de chaves, TLS e um provedor OIDC (Azure AD/Keycloak) em vez do fluxo local de senha.
 - Senhas são armazenadas com Argon2; refresh tokens têm rotação de uso único persistida no PostgreSQL. As contas são criadas pela CLI, sem cadastro público ou API de administração de usuários.
 - `audit_logs` registra criação/upload, autenticação, rotação de token, solicitações/resultados/falhas de análise, workflow e decisões humanas. Admin e Supervisor consultam a trilha.
-- A análise por IA é opcional e configurável via OpenAI ou Ollama compatível com a API OpenAI. Sua saída é validada por Pydantic e armazenada como sugestão versionada; não aprova nem rejeita documentos. RAG, embeddings e multiagentes ainda não fazem parte do projeto; consultas Tool Calling read-only estão disponíveis em `POST /assistant/query`.
+- A análise por IA e o RAG são opcionais. A análise via OpenAI/Ollama gera sugestões estruturadas; o RAG em `POST /assistant/rag` recupera trechos de PDFs indexados usando pgvector e Agno. Nenhum deles aprova nem rejeita documentos. O Agno entra nesta Fase 7; as Fases 5 e 6 permanecem como entregues, sem refatoração retroativa. Multiagentes com LangGraph continuam planejados para a Fase 8.
 - A assinatura `%PDF-` é uma verificação básica, não valida a estrutura inteira do PDF nem detecta malware. A leitura segura, antivírus e proteção de arquivos virão depois.
 - PostgreSQL e uploads persistidos em volumes locais; backups devem incluir **banco e volume de arquivos juntos**. Transações protegem decisão e histórico, mas banco e sistema de arquivos não compartilham uma transação distribuída: encerramento abrupto durante upload pode deixar um arquivo órfão.
 - As migrações são executadas automaticamente no startup do container da API. Para executar a aplicação fora do Compose, configure `DATABASE_URL`, aplique `alembic upgrade head` e então inicie o Uvicorn.

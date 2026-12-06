@@ -2,6 +2,8 @@
 
 Este roadmap prioriza fundamentos de engenharia antes de IA: persistência, segurança, governança e workflow. As estimativas mantidas são referências anteriores em dias úteis de desenvolvimento para uma pessoa, não datas ou compromissos. Fases sem estimativa equivalente não recebem prazo inventado; o total deve ser recalculado quando o escopo for detalhado.
 
+**Estratégia de agentes:** as Fases 5 e 6 foram concluídas sem Agno e permanecem como entregues. A adoção do Agno começa na Fase 7 para embeddings e respostas RAG; não há refatoração retroativa dessas fases. A Fase 8 usa LangGraph para explicitar estado, decisões e retomada dos fluxos multiagentes.
+
 ## Fase 1 — MVP local [concluída]
 
 **Objetivo:** disponibilizar o fluxo básico de cadastro e revisão humana de documentos.
@@ -71,6 +73,7 @@ Este roadmap prioriza fundamentos de engenharia antes de IA: persistência, segu
 
 - Extração de texto com PyMuPDF e OCR Tesseract para páginas sem texto suficiente.
 - Provedor configurável: OpenAI ou endpoint compatível com a API OpenAI, como Ollama. LangGraph não foi incluído.
+- Agno não foi usado nesta entrega; sua adoção fica planejada para RAG na Fase 7, sem reescrever a análise já entregue.
 - `POST /documents/{id}/analysis` orquestra extração, geração e validação; após resultado válido, avança `PROCESSING` para `ANALYZED`.
 - `GET /documents/{id}/analyses` consulta versões, falhas e proveniência.
 - O schema Pydantic valida os campos abaixo; `supplier` e `value` podem ser `null` quando não encontrados:
@@ -100,6 +103,7 @@ class AnalysisResult(BaseModel):
 
 - `POST /assistant/query` recebe uma pergunta autenticada e executa o ciclo LLM → ferramenta → PostgreSQL → resposta.
 - Ferramentas read-only `search_documents`, `search_contracts` e `get_pending_reviews`, com argumentos validados por Pydantic e limite de 20 resultados.
+- Agno não foi usado nesta entrega; Tool Calling permanece implementado pelo cliente OpenAI-compatible existente. Sua introdução ocorre na Fase 7, sem refatoração retroativa.
 - As três ferramentas respeitam o acesso de leitura já concedido a todos os perfis autenticados; decisões de revisão continuam restritas a Admin/Supervisor.
 - Allowlist de funções, limite de cinco invocações por pergunta e consultas SQLAlchemy parametrizadas no repositório; nenhum SQL arbitrário.
 - Auditoria de chamadas bem-sucedidas, negadas e falhas em `audit_logs`, sem registrar pergunta, argumentos nem conteúdo documental.
@@ -111,23 +115,23 @@ class AnalysisResult(BaseModel):
 
 **Aceite atendido:** consultas estruturadas retornam metadados autorizados; argumentos inválidos e tentativas sem permissão são negados e auditados; ferramentas não alteram dados nem tomam decisões humanas. Testes cobrem o fluxo, autorização, auditoria, argumentos inválidos e ausência de ferramentas de escrita.
 
-## Fase 7 — RAG com pgvector: 3–4 dias (estimativa anterior)
+## Fase 7 — RAG com pgvector [concluída]: 3–4 dias (estimativa anterior)
 
 **Objetivo:** fundamentar respostas em evidências recuperáveis e rastreáveis.
 
-**Implementar:** chunking de contratos, normas ANEEL e procedimentos internos; embeddings com sentence-transformers; armazenamento vetorial com pgvector; busca semântica e recuperação de contexto com fonte e página.
+**Implementar:** indexação explícita dos PDFs enviados; extração com PyMuPDF/OCR; chunking por página; embeddings configuráveis entre sentence-transformers local e API compatível com OpenAI; armazenamento e busca vetorial pgvector no Repository Pattern; Agno para gerar respostas baseadas no contexto recuperado. Normas ANEEL e procedimentos internos entram somente quando forem fornecidos e incorporados ao fluxo de ingestão.
 
-**Fluxo:** PDF → chunks → embeddings → pgvector → busca → contexto → LLM.
+**Fluxo:** PDF enviado → chunks com página/hash → embeddings Agno → pgvector → busca semântica no repositório → evidências → agente Agno → resposta citada.
 
-**Demonstra:** RAG, embeddings, busca semântica e grounding.
+**Demonstra:** Agno, RAG, embeddings, pgvector, busca semântica e grounding.
 
-**Aceite:** evidências rastreáveis; avaliação em conjunto fixo; resposta declara quando não há base suficiente. Nenhuma resposta é apresentada como parecer oficial.
+**Aceite:** documentos são indexados de forma idempotente; resultados apontam documento, página e trecho; testes verificam recuperação em conjunto fixo e resposta sem evidência; embeddings/configuração são consistentes; nenhuma resposta é apresentada como parecer oficial ou decisão de revisão.
 
 ## Fase 8 — Multiagentes (LangGraph): 2–3 dias (estimativa anterior)
 
 **Objetivo:** orquestrar etapas especializadas somente depois que os fluxos single-agent, tool calling e RAG estiverem testados.
 
-**Implementar:** agentes `Classifier` (classificar documento), `Extractor` (extrair entidades), `Compliance` (apontar questões de conformidade) e `Reviewer` (gerar checklist humano), coordenados por LangGraph. Definir contratos, idempotência, estado durável e retomada de falhas.
+**Implementar:** agentes `Classifier` (classificar documento), `Extractor` (extrair entidades), `Compliance` (apontar questões de conformidade) e `Reviewer` (gerar checklist humano), coordenados por LangGraph. Reutilizar Agno quando apropriado para agentes/tooling, mantendo LangGraph como orquestrador explícito. Definir contratos, idempotência, estado durável e retomada de falhas.
 
 **Demonstra:** agentes e orquestração de fluxos complexos.
 
@@ -166,8 +170,8 @@ class AnalysisResult(BaseModel):
 3. ✅ Fase 3 — OAuth2 + JWT + RBAC + Auditoria
 4. ✅ Fase 4 — Workflow Corporativo (State Machine)
 5. ✅ Fase 5 — IA Generativa (Structured Output)
-6. Fase 6 — Tool Calling
-7. Fase 7 — RAG com pgvector
+6. ✅ Fase 6 — Tool Calling
+7. ✅ Fase 7 — RAG com pgvector
 8. Fase 8 — Multiagentes (LangGraph)
 9. Fase 9 — Observabilidade
 10. Fase 10 — Azure DevOps + CI/CD
