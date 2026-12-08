@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Tutorial da Fase 10: lint, testes com PostgreSQL, build Docker, GitHub Actions e Azure Pipelines.">
+  <title>Fase 10 - DevOps e CI | EnergIA Document Review Hub</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #19332f;
+      --muted: #526761;
+      --paper: #f5f8f5;
+      --card: #fff;
+      --green: #176b52;
+      --green-light: #e5f3ed;
+      --blue: #e9f1fb;
+      --orange: #fff2df;
+      --line: #d7e2dc;
+      --shadow: 0 12px 32px rgb(25 51 47 / 7%);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 16px/1.7 "Segoe UI", Arial, sans-serif;
+    }
+    a { color: var(--green); }
+    .hero {
+      padding: 4rem max(1.25rem, calc((100% - 1040px) / 2));
+      background: linear-gradient(135deg, #123f35, #176b52 65%, #36876a);
+      color: #fff;
+    }
+    .hero .eyebrow {
+      margin: 0 0 .7rem;
+      color: #c7eadb;
+      font-size: .85rem;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+    h1 { max-width: 800px; margin: 0; font-size: clamp(2.2rem, 6vw, 4rem); line-height: 1.08; }
+    .hero p { max-width: 740px; margin: 1.2rem 0 0; color: #e4f2eb; font-size: 1.15rem; }
+    .layout {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 760px);
+      gap: 2rem;
+      max-width: 1040px;
+      margin: 2rem auto 5rem;
+      padding: 0 1.25rem;
+    }
+    nav {
+      position: sticky;
+      top: 1rem;
+      align-self: start;
+      padding: 1rem;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--card);
+    }
+    nav strong { display: block; margin: 0 0 .5rem; }
+    nav a {
+      display: block;
+      padding: .3rem 0;
+      color: var(--muted);
+      font-size: .92rem;
+      text-decoration: none;
+    }
+    nav a:hover, nav a:focus { color: var(--green); text-decoration: underline; }
+    main { min-width: 0; }
+    section, .intro-card {
+      margin-bottom: 1.25rem;
+      padding: clamp(1.2rem, 3vw, 2rem);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: var(--card);
+      box-shadow: var(--shadow);
+    }
+    h2 { margin: 0 0 .85rem; font-size: 1.65rem; line-height: 1.25; }
+    h3 { margin: 1.5rem 0 .45rem; font-size: 1.15rem; }
+    p { margin: .65rem 0; }
+    .lead { color: var(--muted); font-size: 1.08rem; }
+    .note, .warning, .analogy { margin: 1rem 0; padding: 1rem 1.1rem; border-radius: 12px; }
+    .note { border-left: 4px solid var(--green); background: var(--green-light); }
+    .warning { border-left: 4px solid #d9902f; background: var(--orange); }
+    .analogy { border: 1px solid #c9d9ed; background: var(--blue); }
+    .diagram {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: .55rem;
+      margin: 1.4rem 0;
+    }
+    .box {
+      flex: 1;
+      min-width: 0;
+      padding: .9rem .65rem;
+      border: 1px solid #b9d6c9;
+      border-radius: 12px;
+      background: #f3faf6;
+      text-align: center;
+    }
+    .box b { display: block; color: var(--green); }
+    .box span { display: block; margin-top: .25rem; color: var(--muted); font-size: .85rem; }
+    .arrow { align-self: center; color: var(--green); font-size: 1.4rem; font-weight: 700; }
+    .steps { padding-left: 1.3rem; }
+    .steps li { padding-left: .35rem; margin: .6rem 0; }
+    code, pre { font-family: Consolas, "Courier New", monospace; }
+    code {
+      padding: .12rem .32rem;
+      border-radius: 5px;
+      background: #eef2ef;
+      font-size: .92em;
+      overflow-wrap: anywhere;
+    }
+    pre {
+      overflow-x: auto;
+      margin: 0;
+      padding: 2.8rem 1rem 1rem;
+      border-radius: 12px;
+      background: #18332f;
+      color: #eef8f1;
+      font-size: .9rem;
+      line-height: 1.55;
+    }
+    .code-example { position: relative; margin: 1rem 0; }
+    pre code {
+      display: block;
+      padding: 0;
+      border-radius: 0;
+      background: transparent;
+      color: inherit;
+      font-size: inherit;
+      overflow-wrap: normal;
+    }
+    .copy-button {
+      position: absolute;
+      top: .5rem;
+      right: .5rem;
+      border: 1px solid #b9d6c9;
+      border-radius: 7px;
+      padding: .35rem .65rem;
+      background: #e5f3ed;
+      color: #19332f;
+      font: 600 .85rem "Segoe UI", Arial, sans-serif;
+      cursor: pointer;
+    }
+    .copy-button:hover, .copy-button:focus-visible {
+      background: #fff;
+      outline: 2px solid #36876a;
+      outline-offset: 2px;
+    }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .94rem; }
+    th, td { padding: .7rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: var(--green); }
+    footer {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 0 1.25rem 2rem;
+      color: var(--muted);
+      font-size: .9rem;
+    }
+    @media (max-width: 760px) {
+      .layout { grid-template-columns: 1fr; }
+      nav { position: static; }
+      nav a { display: inline-block; margin-right: .8rem; }
+      .diagram { flex-direction: column; }
+      .arrow { transform: rotate(90deg); line-height: 1; }
+    }
+    @media print {
+      body { background: #fff; }
+      .hero { padding: 2rem; print-color-adjust: exact; }
+      .layout { display: block; margin: 1rem auto; }
+      nav { display: none; }
+      .copy-button { display: none; }
+      section, .intro-card { break-inside: avoid; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <p class="eyebrow">EnergIA Document Review Hub · Guia para iniciantes</p>
+    <h1>Fase 10 - DevOps e CI</h1>
+    <p>Como validar alterações automaticamente com Ruff, pytest, PostgreSQL/pgvector e uma imagem Docker antes de integrar código.</p>
+  </header>
+
+  <div class="layout">
+    <nav aria-label="Índice do tutorial">
+      <strong>Neste tutorial</strong>
+      <a href="#conceitos">O que é CI</a>
+      <a href="#pipeline">Etapas do pipeline</a>
+      <a href="#local">Executar localmente</a>
+      <a href="#github">GitHub Actions</a>
+      <a href="#azure">Azure Pipelines</a>
+      <a href="#politicas">Branch e deploy</a>
+      <a href="#limites">Limites e commit</a>
+    </nav>
+
+    <main>
+      <div class="intro-card">
+        <p class="lead"><strong>Em uma frase:</strong> CI automatiza verificações repetíveis para detectar problemas antes que uma alteração seja integrada.</p>
+        <p>Nesta entrega, GitHub Actions e Azure Pipelines executam lint, testes e build Docker. Não há publicação de imagem nem deploy. Regras remotas de proteção da branch também não são ativadas automaticamente.</p>
+      </div>
+
+      <section id="conceitos">
+        <h2>1. Integração contínua sem mistério</h2>
+        <div class="analogy">
+          <strong>Uma analogia:</strong> pense no pipeline como uma lista automática de conferência. Cada alteração precisa passar pelas mesmas verificações, sem depender de alguém lembrar todos os passos.
+        </div>
+        <p>O fluxo é sequencial: primeiro verifica estilo e erros comuns, depois testa o comportamento com um banco isolado e, por fim, confirma que o Dockerfile consegue produzir a imagem da API.</p>
+        <div class="diagram" aria-label="Etapas do pipeline de CI">
+          <div class="box"><b>Ruff</b><span>lint estático</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>pytest</b><span>PostgreSQL descartável</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>Docker</b><span>build da API</span></div>
+        </div>
+        <p>O job não precisa de chaves de OpenAI/Ollama, senha de produção ou conteúdo real. As credenciais do PostgreSQL são exclusivas do container efêmero de teste.</p>
+      </section>
+
+      <section id="pipeline">
+        <h2>2. O que cada etapa verifica</h2>
+        <table>
+          <thead><tr><th>Etapa</th><th>O que faz</th><th>O que não faz</th></tr></thead>
+          <tbody>
+            <tr><td>Ruff</td><td>Aplica as regras de lint declaradas em <code>pyproject.toml</code>.</td><td>Não formata automaticamente nem substitui revisão de código.</td></tr>
+            <tr><td>pytest</td><td>Executa a suíte completa com migrações em um PostgreSQL/pgvector dedicado.</td><td>Não acessa o banco de desenvolvimento nem chama um modelo externo.</td></tr>
+            <tr><td>Docker build</td><td>Confirma que o Dockerfile produz a imagem da API.</td><td>Não publica a imagem em um registry nem inicia um deploy.</td></tr>
+          </tbody>
+        </table>
+        <p>As dependências de desenvolvimento estão em <code>requirements-dev.txt</code>; o lock completo, usado pelos pipelines, inclui Ruff e está em <code>requirements-lock.txt</code>.</p>
+      </section>
+
+      <section id="local">
+        <h2>3. Reproduzir as verificações no computador</h2>
+        <p>Na raiz do repositório, inicie o PostgreSQL do Compose. O script de inicialização cria o banco de teste separado:</p>
+        <pre><code>docker compose up -d postgres
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt</code></pre>
+        <p>No Windows PowerShell, ative o ambiente com <code>.venv\Scripts\Activate.ps1</code>. Depois execute as mesmas etapas essenciais do CI:</p>
+        <pre><code>ruff check .
+python -m pytest
+docker build --tag energia-review-hub:local .</code></pre>
+        <div class="warning"><strong>Proteja o banco de teste:</strong> <code>TEST_DATABASE_URL</code> deve apontar para <code>energia_test</code>, nunca para seu banco de desenvolvimento. O fixture limpa esse banco antes dos testes.</div>
+        <p>O build Docker pode levar algum tempo na primeira execução enquanto instala os pacotes da aplicação; builds seguintes reaproveitam as camadas em cache.</p>
+      </section>
+
+      <section id="github">
+        <h2>4. GitHub Actions</h2>
+        <p>O workflow <code>.github/workflows/ci.yml</code> roda em pushes para <code>main</code>, pull requests direcionados a <code>main</code> e também pode ser iniciado manualmente em <em>Actions → CI → Run workflow</em>.</p>
+        <ol class="steps">
+          <li>Cria um serviço temporário <code>pgvector/pgvector:pg17</code> para a suíte de testes.</li>
+          <li>Prepara Python 3.13 e instala as versões travadas.</li>
+          <li>Executa Ruff, pytest e <code>docker build</code>, interrompendo o job na primeira falha.</li>
+        </ol>
+        <p>O job tem apenas permissão de leitura do conteúdo do repositório. O check aparece como <code>CI / quality</code>. Ele só poderá ser configurado como check obrigatório depois de o workflow executar no GitHub.</p>
+      </section>
+
+      <section id="azure">
+        <h2>5. Azure Pipelines</h2>
+        <p>O arquivo <code>azure-pipelines.yml</code> contém as mesmas verificações e usa um container PostgreSQL efêmero. Para executá-lo, conecte o repositório GitHub a um projeto Azure DevOps e crie um pipeline apontando para esse YAML.</p>
+        <ol class="steps">
+          <li>No Azure DevOps, abra <strong>Pipelines → New pipeline</strong>.</li>
+          <li>Selecione GitHub e autorize o acesso ao repositório <code>energia-hub</code>.</li>
+          <li>Escolha <strong>Existing Azure Pipelines YAML file</strong> e selecione <code>/azure-pipelines.yml</code>.</li>
+          <li>Revise a execução inicial e confirme lint, testes e build Docker.</li>
+        </ol>
+        <div class="note">A pipeline Azure apenas constrói a imagem localmente no agente. Ela não precisa de Azure service connection nem de secrets de deploy nesta configuração.</div>
+      </section>
+
+      <section id="politicas">
+        <h2>6. Proteção de branch e deploy</h2>
+        <p>A branch <code>main</code> ainda não está protegida. Para exigir pull request e CI verde manualmente, após confirmar que o check já apareceu no GitHub:</p>
+        <ol class="steps">
+          <li>Abra <strong>Settings → Rules → Rulesets</strong> no repositório.</li>
+          <li>Crie um ruleset para branches e inclua <code>main</code> como branch alvo.</li>
+          <li>Habilite exigência de pull request e de status checks; selecione <code>CI / quality</code>.</li>
+          <li>Salve e verifique a regra com um pull request de teste.</li>
+        </ol>
+        <div class="warning"><strong>Essa regra não foi aplicada automaticamente.</strong> Habilitá-la impede pushes diretos para <code>main</code> e altera o fluxo de trabalho do repositório.</div>
+        <p>Deploy é outra etapa: primeiro escolha o destino (por exemplo, App Service ou Container Apps), crie registry, ambiente, service connection, secrets e aprovações. Não adicione credenciais ao YAML nem ao repositório. Depois disso, desenhe uma etapa de deploy condicionada ao sucesso do CI e à aprovação do ambiente.</p>
+      </section>
+
+      <section id="limites">
+        <h2>7. O que foi entregue e sugestão de commit</h2>
+        <ul class="steps">
+          <li>GitHub Actions e Azure Pipelines para lint, testes e build Docker.</li>
+          <li>Ruff fixado como dependência de desenvolvimento e configurado por projeto.</li>
+          <li>Banco temporário para testes; nenhuma credencial de aplicação é usada.</li>
+          <li>Sem publicação de imagem, deploy Azure ou regras remotas de branch.</li>
+        </ul>
+        <p>Depois de revisar o diff e confirmar as verificações locais, uma mensagem de commit adequada é:</p>
+        <pre><code>Fase 10: adicionar pipelines CI com lint, testes e build Docker</code></pre>
+        <p>Consulte também o <a href="../../README.md">README</a>, o <a href="../../CONTEXT.md">contexto arquitetural</a> e o <a href="../../CRONOGRAMA.md">cronograma</a>. A Fase 10 permanece parcial até a execução dos pipelines hospedados e uma decisão sobre deploy e proteção de branch.</p>
+      </section>
+    </main>
+  </div>
+
+  <nav aria-label="Navegação entre tutoriais" style="position:static;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.75rem;max-width:1040px;margin:0 auto 1.5rem;padding:1rem 1.25rem;">
+    <a href="09-tutorial-observabilidade.html" style="display:inline-block;padding:.45rem .7rem;border:1px solid var(--line);border-radius:8px;background:var(--green-light);font-weight:600;text-decoration:none;">← Fase 9 · Observabilidade</a>
+    <a href="index.html" style="display:inline-block;padding:.45rem .7rem;border:1px solid var(--line);border-radius:8px;background:var(--green-light);font-weight:600;text-decoration:none;">↑ Menu principal</a>
+    <span aria-hidden="true"></span>
+  </nav>
+
+  <footer>
+    <p>Tutorial da Fase 10 do EnergIA Document Review Hub. CI melhora repetibilidade; não substitui revisão humana, gestão de secrets ou controles de produção.</p>
+  </footer>
+  <script>
+    async function copyText(text) {
+      if (navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return;
+        } catch {}
+      }
+
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.setAttribute("readonly", "");
+      textarea.setAttribute("aria-hidden", "true");
+      textarea.tabIndex = -1;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.append(textarea);
+      textarea.select();
+      const copied = document.execCommand("copy");
+      textarea.remove();
+      if (!copied) throw new Error("Clipboard copy failed.");
+    }
+
+    document.querySelectorAll("pre").forEach((pre) => {
+      const code = pre.querySelector("code");
+      if (!code) return;
+
+      const wrapper = document.createElement("div");
+      wrapper.className = "code-example";
+      pre.before(wrapper);
+      wrapper.append(pre);
+
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "copy-button";
+      button.textContent = "Copiar";
+      button.setAttribute("aria-label", "Copiar bloco de código");
+      button.setAttribute("aria-live", "polite");
+      button.addEventListener("click", async () => {
+        try {
+          await copyText(code.textContent);
+          button.textContent = "Copiado!";
+          button.setAttribute("aria-label", "Código copiado para a área de transferência");
+        } catch {
+          button.textContent = "Use Ctrl+C";
+          button.setAttribute("aria-label", "Falha ao copiar. Selecione o código e use Ctrl+C.");
+        }
+        window.setTimeout(() => {
+          button.textContent = "Copiar";
+          button.setAttribute("aria-label", "Copiar bloco de código");
+        }, 2000);
+      });
+      wrapper.append(button);
+    });
+  </script>
+</body>
+</html>

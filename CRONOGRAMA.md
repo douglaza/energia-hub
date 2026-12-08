@@ -161,21 +161,28 @@ class AnalysisResult(BaseModel):
 
 **Aceite atendido no escopo MVP:** painel apresenta as quatro métricas; traces permitem acompanhar os caminhos de análise e multiagentes e visualizar erros sem exportar entrada/resposta documental. `/metrics` permanece limitado à configuração local, sem autenticação; antes de uso compartilhado, precisa de controles de acesso, retenção e alertas.
 
-## Fase 10 — DevOps e CI/CD
+## Fase 10 — DevOps e CI/CD [CI implementado; fase parcial]
 
 **Objetivo:** automatizar verificações e entrega com controles de qualidade.
 
-**Implementar:**
+**Entregue nesta etapa:**
 
-- GitHub Actions: lint → testes → build.
-- `azure-pipelines.yml`: lint → testes → Docker build → deploy, condicionado a ambiente e segredos configurados.
-- Policies da branch `main`: branch protegida e pull request obrigatório.
+- GitHub Actions (`.github/workflows/ci.yml`): Ruff → testes PostgreSQL/pgvector → build Docker, em PRs para `main`, pushes em `main` e execução manual.
+- `azure-pipelines.yml`: Ruff → testes PostgreSQL/pgvector → build Docker.
+- Dependência Ruff fixada e regras de lint em `pyproject.toml`; dependência incluída no lockfile.
+- Tutorial didático de CI e orientações para habilitar políticas/deploy depois que houver infraestrutura.
+
+**Fora do escopo atual, conforme configuração escolhida:**
+
+- Deploy Azure não foi adicionado nem executado: o destino escolhido foi somente CI/build. Não há service connection, registro de container, ambiente ou secrets de deploy configurados.
+- A proteção remota da branch `main` não foi alterada. O tutorial descreve como exigir PR e o check `CI / quality`; a branch permanece sem proteção até habilitação explícita nas configurações do GitHub.
+- O pipeline Azure está versionado, mas precisa ser conectado ao projeto Azure DevOps e executado nele.
 
 **Demonstra:** Azure DevOps, CI/CD e qualidade de entrega.
 
 **Estimativa:** a estimativa anterior de 4–5 dias era conjunta para observabilidade e entrega. A Fase 9 foi reduzida a um MVP demonstrável; não há estimativa independente revisada para esta fase.
 
-**Aceite:** pipeline executado com verificações verdes; deploy depende de aprovação e configuração segura; revisão de segurança antes de declarar produção.
+**Aceite parcial validado localmente:** Ruff, os 76 testes e Docker build passaram. A execução real dos workflows hospedados depende de subir as alterações. A Fase 10 só estará completa após executar os pipelines remotos com sucesso e decidir/habilitar deploy e políticas de branch; antes de produção, também é necessária revisão de segurança.
 
 ## Ordem final recomendada
 
@@ -188,7 +195,7 @@ class AnalysisResult(BaseModel):
 7. ✅ Fase 7 — RAG com pgvector
 8. ✅ Fase 8 — Multiagentes (LangGraph)
 9. ✅ Fase 9 — Observabilidade (MVP)
-10. Fase 10 — Azure DevOps + CI/CD
+10. 🟡 Fase 10 — CI implementado; deploy e proteção de branch pendentes
 
 ## Dependências e decisões pendentes
 

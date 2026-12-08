@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Índice principal dos tutoriais do EnergIA Document Review Hub, das Fases 1 a 10.">
+  <title>Tutoriais por fase | EnergIA Document Review Hub</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #19332f;
+      --muted: #526761;
+      --paper: #f5f8f5;
+      --card: #fff;
+      --green: #176b52;
+      --green-light: #e5f3ed;
+      --orange: #fff2df;
+      --line: #d7e2dc;
+      --shadow: 0 12px 32px rgb(25 51 47 / 7%);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 16px/1.7 "Segoe UI", Arial, sans-serif;
+    }
+    a { color: var(--green); }
+    .hero {
+      padding: 4rem max(1.25rem, calc((100% - 1040px) / 2));
+      background: linear-gradient(135deg, #123f35, #176b52 65%, #36876a);
+      color: #fff;
+    }
+    .eyebrow {
+      margin: 0 0 .7rem;
+      color: #c7eadb;
+      font-size: .85rem;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+    h1 { max-width: 800px; margin: 0; font-size: clamp(2.2rem, 6vw, 4rem); line-height: 1.08; }
+    .hero p:last-child { max-width: 740px; margin: 1.2rem 0 0; color: #e4f2eb; font-size: 1.15rem; }
+    main { max-width: 1040px; margin: 2rem auto 4rem; padding: 0 1.25rem; }
+    .intro, .phase-card, .notice {
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--card);
+      box-shadow: var(--shadow);
+    }
+    .intro { margin-bottom: 1.5rem; padding: 1.5rem; }
+    .intro p { margin: .4rem 0; }
+    .phase-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+    .phase-card { display: flex; flex-direction: column; padding: 1.2rem; }
+    .phase-card h2 { margin: 0; font-size: 1.15rem; line-height: 1.4; }
+    .phase-card p { flex: 1; margin: .6rem 0 1rem; color: var(--muted); }
+    .phase-number {
+      display: inline-block;
+      margin-bottom: .45rem;
+      color: var(--green);
+      font-size: .8rem;
+      font-weight: 700;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    .phase-card a { font-weight: 700; text-decoration: none; }
+    .phase-card a:hover, .phase-card a:focus { text-decoration: underline; }
+    .notice { margin-top: 1.5rem; padding: 1rem 1.2rem; border-left: 4px solid #d9902f; background: var(--orange); }
+    .project-links { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 1.5rem; }
+    footer { max-width: 1040px; margin: 0 auto; padding: 0 1.25rem 2rem; color: var(--muted); font-size: .9rem; }
+    @media (max-width: 680px) {
+      .phase-grid { grid-template-columns: 1fr; }
+    }
+    @media print {
+      body { background: #fff; }
+      .hero { padding: 2rem; print-color-adjust: exact; }
+      main { margin: 1rem auto; }
+      .phase-card, .intro, .notice { break-inside: avoid; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <p class="eyebrow">EnergIA Document Review Hub · Central de aprendizagem</p>
+    <h1>Tutoriais por fase</h1>
+    <p>Uma trilha passo a passo para entender a arquitetura, a segurança, os fluxos de IA e as práticas de entrega do projeto.</p>
+  </header>
+
+  <main>
+    <section class="intro" aria-labelledby="intro-title">
+      <h2 id="intro-title">Como usar esta trilha</h2>
+      <p>Os tutoriais acompanham a ordem de evolução do projeto. Comece pelo MVP se estiver conhecendo o sistema; depois avance pelas fases conforme sua necessidade.</p>
+      <p>Use as setas no fim de cada tutorial para ir à fase anterior, voltar a este menu ou continuar para a próxima.</p>
+    </section>
+
+    <section class="phase-grid" aria-label="Tutoriais das fases">
+      <article class="phase-card">
+        <span class="phase-number">Fase 1</span>
+        <h2>MVP local</h2>
+        <p>Primeiros conceitos, estrutura do projeto, cadastro e processamento de documentos em ambiente local.</p>
+        <a href="01-tutorial-mvp-local.html">Abrir tutorial →</a>
+      </article>
+      <article class="phase-card">
+        <span class="phase-number">Fase 2</span>
+        <h2>PostgreSQL, Alembic e Docker</h2>
+        <p>Persistência relacional, migrações de banco e execução reprodutível com containers.</p>
+        <a href="02-tutorial-postgresql-alembic-docker.html">Abrir tutorial →</a>
+      </article>
+      <article class="phase-card">
+        <span class="phase-number">Fase 3</span>
+        <h2>Segurança e Governança</h2>
+        <p>Autenticação, JWT, refresh tokens, perfis de acesso, auditoria e provisionamento de usuários.</p>
+        <a href="03-tutorial-seguranca-governanca.html">Abrir tutorial →</a>
+      </article>
+      <article class="phase-card">
+        <span class="phase-number">Fase 4</span>
+        <h2>Workflow Corporativo</h2>
+        <p>Máquina de estados, transições válidas, trilha de auditoria e decisão explícita da pessoa revisora.</p>
+        <a href="04-tutorial-workflow-corporativo.html">Abrir tutorial →</a>
+      </article>
+      <article class="phase-card">
+        <span class="phase-number">Fase 5</span>
+        <h2>IA Generativa</h2>
+        <p>Configuração de OpenAI ou Ollama, análise de PDF e saída estruturada sujeita à validação humana.</p>
+        <a href="05-tutorial-ia-generativa.html">Abrir tutorial →</a>
+      </article>
+      <article class="phase-card">
+        <span class="phase-number">Fase 6</span>
+        <h2>Tool Calling</h2>
+        <p>Assistente com ferramentas de consulta controladas, validação de argumentos, autorização e auditoria.</p>
+        <a href="06-tutorial-tool-calling.html">Abrir tutorial →</a>
+      </article>
+      <article class="phase-card">
+        <span class="phase-number">Fase 7</span>
+        <h2>RAG com pgvector</h2>
+        <p>Embeddings, indexação de documentos, busca semântica e respostas com fontes rastreáveis.</p>
+        <a href="07-tutorial-rag-pgvector.html">Abrir tutorial →</a>
+      </article>
+      <article class="phase-card">
+        <span class="phase-number">Fase 8</span>
+        <h2>Multiagentes com LangGraph</h2>
+        <p>Agentes sequenciais, estado explícito, persistência de etapas, retomada e revisão humana.</p>
+        <a href="08-tutorial-multiagentes-langgraph.html">Abrir tutorial →</a>
+      </article>
+      <article class="phase-card">
+        <span class="phase-number">Fase 9</span>
+        <h2>Observabilidade</h2>
+        <p>Métricas Prometheus, dashboard Grafana e tracing OpenTelemetry visualizado no Jaeger.</p>
+        <a href="09-tutorial-observabilidade.html">Abrir tutorial →</a>
+      </article>
+      <article class="phase-card">
+        <span class="phase-number">Fase 10</span>
+        <h2>DevOps e CI</h2>
+        <p>Lint, testes, build Docker, GitHub Actions e Azure Pipelines; deploy e proteção de branch são etapas pendentes.</p>
+        <a href="10-tutorial-devops-ci.html">Abrir tutorial →</a>
+      </article>
+    </section>
+
+    <aside class="notice">
+      <strong>Nota sobre a Fase 10:</strong> os pipelines de validação estão preparados, mas precisam ser executados nos serviços hospedados. Não há deploy configurado e a branch <code>main</code> não foi protegida.
+    </aside>
+
+    <div class="project-links">
+      <a href="../../README.md">README do projeto</a>
+      <a href="../../CRONOGRAMA.md">Cronograma</a>
+      <a href="../../CONTEXT.md">Contexto arquitetural</a>
+    </div>
+  </main>
+
+  <footer>
+    <p>Tutoriais do EnergIA Document Review Hub. Os recursos de IA fornecem sugestões; decisões de revisão permanecem humanas.</p>
+  </footer>
+</body>
+</html>

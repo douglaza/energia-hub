@@ -6,6 +6,7 @@ Python 3.11+, verificado com Python 3.13. PostgreSQL persiste os dados, Alembic 
 
 ## Documentação complementar
 
+- [Menu principal dos tutoriais](data/tutorials/index.html): índice navegável das Fases 1 a 10, com atalhos para a trilha completa.
 - [Tutorial didático da Fase 1 - MVP local](data/tutorials/01-tutorial-mvp-local.html): visão geral da arquitetura e das tecnologias, com exemplos para iniciantes.
 - [Tutorial didático da Fase 2 - PostgreSQL, Alembic e Docker](data/tutorials/02-tutorial-postgresql-alembic-docker.html): explica a persistência corporativa e as formas de executar a API.
 - [Tutorial didático da Fase 3 - Segurança e Governança](data/tutorials/03-tutorial-seguranca-governanca.html): explica login, JWT, refresh, perfis, auditoria e provisionamento de usuários.
@@ -15,6 +16,7 @@ Python 3.11+, verificado com Python 3.13. PostgreSQL persiste os dados, Alembic 
 - [Tutorial didático da Fase 7 - RAG com pgvector](data/tutorials/07-tutorial-rag-pgvector.html): apresenta embeddings, configuração dos provedores, indexação dos PDFs, busca semântica e interpretação das fontes.
 - [Tutorial didático da Fase 8 - Multiagentes com LangGraph](data/tutorials/08-tutorial-multiagentes-langgraph.html): apresenta os quatro agentes, execução, retomada, checkpoints e revisão humana.
 - [Tutorial didático da Fase 9 - Observabilidade](data/tutorials/09-tutorial-observabilidade.html): mostra métricas Prometheus, dashboard Grafana e traces OpenTelemetry no Jaeger.
+- [Tutorial didático da Fase 10 - DevOps e CI](data/tutorials/10-tutorial-devops-ci.html): explica lint, testes com PostgreSQL temporário, build Docker e configuração posterior de políticas de branch.
 - [Contexto do projeto](CONTEXT.md): responsabilidades dos componentes, invariantes e orientações para futuras mudanças.
 
 ## Execução rápida
@@ -342,6 +344,22 @@ No Windows PowerShell, ative o ambiente com `.venv\Scripts\Activate.ps1`. As mig
 
 Os testes cobrem autenticação, rotação de refresh tokens, permissões por perfil, identidade do revisor, auditoria atômica, transições válidas/inválidas e concorrentes, análise versionada, hash de origem, OCR, respostas estruturadas inválidas, falhas do provedor, métricas do endpoint e proteção contra vazamento de dados em spans, tool calling, allowlist, validação/autorização/auditoria das ferramentas, indexação e busca vetorial RAG com fontes por página, ausência de evidências suficientes, fluxo multiagente com respostas mockadas, persistência por etapa, retomada sem repetir chamadas e preservação do HITL, estados terminais, proteção contra sobrescrita, persistência ao reiniciar, upload/download, filtros, uploads inválidos e OpenAPI. `requirements.txt` fixa dependências diretas; `requirements-lock.txt` registra o ambiente completo.
 
+## CI e qualidade de entrega (Fase 10)
+
+O GitHub Actions (`.github/workflows/ci.yml`) e o Azure Pipelines (`azure-pipelines.yml`) verificam lint com Ruff, executam a suíte usando um PostgreSQL/pgvector efêmero e constroem a imagem Docker. O GitHub workflow roda em pushes para `main`, pull requests para `main` e manualmente; o Azure pipeline deve ser conectado ao repositório no projeto Azure DevOps. As dependências de CI são instaladas pelo `requirements-lock.txt`.
+
+Para validar localmente, inicie o PostgreSQL, instale as dependências de desenvolvimento e execute:
+
+```bash
+docker compose up -d postgres
+python -m pip install -r requirements-dev.txt
+ruff check .
+python -m pytest
+docker build --tag energia-review-hub:local .
+```
+
+O banco de CI usa credenciais descartáveis somente no serviço isolado de teste; nenhuma credencial de aplicação ou `.env` é necessária nos pipelines. Esta entrega não publica imagens, não faz deploy Azure e não altera as regras remotas da branch `main`. Configure o ambiente, conexões de serviço, secrets, aprovações e proteção de branch antes de habilitar uma implantação. O tutorial da Fase 10 descreve esses limites e os passos manuais opcionais.
+
 ## Estrutura
 
 ```text
@@ -357,6 +375,8 @@ energia-review-hub/
 ├── observability/     # Configuração do Prometheus e provisionamento Grafana
 ├── docker/            # Inicialização do banco de teste
 ├── tests/
+├── .github/workflows/ # GitHub Actions para lint, testes e build Docker
+├── azure-pipelines.yml
 ├── Dockerfile
 ├── docker-compose.yml
 ├── data/
@@ -365,6 +385,7 @@ energia-review-hub/
 ├── requirements.txt
 ├── requirements-dev.txt
 ├── requirements-lock.txt
+├── pyproject.toml    # Configuração do Ruff
 ├── pytest.ini
 ├── CRONOGRAMA.md
 └── README.md
@@ -379,4 +400,4 @@ energia-review-hub/
 - A assinatura `%PDF-` é uma verificação básica, não valida a estrutura inteira do PDF nem detecta malware. A leitura segura, antivírus e proteção de arquivos virão depois.
 - PostgreSQL e uploads persistidos em volumes locais; backups devem incluir **banco e volume de arquivos juntos**. Transações protegem decisão e histórico, mas banco e sistema de arquivos não compartilham uma transação distribuída: encerramento abrupto durante upload pode deixar um arquivo órfão.
 - As migrações são executadas automaticamente no startup do container da API. Para executar a aplicação fora do Compose, configure `DATABASE_URL`, aplique `alembic upgrade head` e então inicie o Uvicorn.
-- OpenTelemetry, Prometheus, Grafana e Jaeger estão configurados para demonstração local. O endpoint `/metrics` não exige autenticação e os traces não têm retenção durável nesta configuração. Antes de implantação compartilhada, aplique controles de acesso, retenção, alertas e monitoramento da própria infraestrutura. CI/CD e Azure Pipeline permanecem fora desta entrega.
+- OpenTelemetry, Prometheus, Grafana e Jaeger estão configurados para demonstração local. O endpoint `/metrics` não exige autenticação e os traces não têm retenção durável nesta configuração. Antes de implantação compartilhada, aplique controles de acesso, retenção, alertas e monitoramento da própria infraestrutura. CI verifica lint, testes e build; deploy e proteção remota de branch não foram habilitados nesta entrega.

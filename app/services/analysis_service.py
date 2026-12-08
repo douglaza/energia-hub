@@ -15,7 +15,7 @@ from app.services.llm_provider import (
     ProviderResponseError,
     StructuredOutputProvider,
 )
-from app.services.pdf_extractor import ExtractedPdfText, PdfExtractionError, PdfTextExtractor
+from app.services.pdf_extractor import PdfExtractionError, PdfTextExtractor
 from app.services.observability import (
     DOCUMENTS_PROCESSED,
     observe_analysis_duration,

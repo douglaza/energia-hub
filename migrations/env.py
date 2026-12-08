@@ -8,7 +8,7 @@ from sqlalchemy.engine import make_url
 
 from app.core.config import Settings
 from app.core.database import Base
-import app.domain.models
+import app.domain.models  # noqa: F401
 
 config = context.config
 

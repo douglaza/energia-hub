@@ -1,0 +1,53 @@
+trigger:
+  - main
+
+pr:
+  - main
+
+pool:
+  vmImage: ubuntu-24.04
+
+variables:
+  pythonVersion: "3.13"
+  TEST_DATABASE_URL: postgresql+psycopg://energia:ci-only-password@localhost:5432/energia_test
+
+resources:
+  containers:
+    - container: postgres
+      image: pgvector/pgvector:pg17
+      ports:
+        - 5432:5432
+      env:
+        POSTGRES_DB: energia_test
+        POSTGRES_USER: energia
+        POSTGRES_PASSWORD: ci-only-password
+      options: >-
+        --health-cmd "pg_isready -U energia -d energia_test"
+        --health-interval 5s
+        --health-timeout 5s
+        --health-retries 10
+
+jobs:
+  - job: quality
+    displayName: Lint, test and build
+    services:
+      postgres: postgres
+    steps:
+      - task: UsePythonVersion@0
+        inputs:
+          versionSpec: $(pythonVersion)
+
+      - script: >-
+          python -m pip install
+          --find-links https://download.pytorch.org/whl/cpu/torch/
+          -r requirements-lock.txt
+        displayName: Install locked dependencies
+
+      - script: ruff check .
+        displayName: Lint
+
+      - script: python -m pytest
+        displayName: Test
+
+      - script: docker build --tag energia-review-hub:$(Build.BuildId) .
+        displayName: Build API image

@@ -26,6 +26,8 @@ A análise usa PyMuPDF e, quando necessário, Tesseract OCR; OpenAI ou Ollama po
 - PyMuPDF extrai texto e Tesseract trata páginas digitalizadas; um cliente OpenAI configurado por startup acessa OpenAI ou uma API compatível do Ollama. Agno e o embedder escolhido só são inicializados no startup quando `RAG_ENABLED=true`; LangGraph e o pool de checkpoints só são inicializados quando `MULTI_AGENT_ENABLED=true`.
 - `tests/`: testes pytest com banco PostgreSQL dedicado e diretórios temporários para uploads.
 - `observability/`: scraping Prometheus e provisionamento do dashboard/datasource Grafana.
+- `.github/workflows/ci.yml` e `azure-pipelines.yml`: lint Ruff, testes com PostgreSQL/pgvector efêmero e build Docker; não executam deploy.
+- `pyproject.toml`: regras de lint Ruff aplicadas ao código Python.
 
 Fluxo de dependências:
 
