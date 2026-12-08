@@ -1,12 +1,14 @@
 fastapi==0.165.0
 agno==3.3.0
+langgraph==1.2.25
+langgraph-checkpoint-postgres==3.2.1
 PyJWT==2.10.1
 pwdlib[argon2]==0.3.0
 pydantic==2.14.4
 pydantic-settings==2.16.3
 SQLAlchemy==2.1.9
 alembic==1.20.1
-psycopg[binary]==3.3.9
+psycopg[binary,pool]==3.3.9
 pgvector==0.5.1
 uvicorn==0.55.0
 python-multipart==0.0.34

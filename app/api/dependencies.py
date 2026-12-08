@@ -8,12 +8,14 @@ from app.repositories.analysis_repository import AnalysisRepository
 from app.repositories.auth_repository import AuthRepository
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.rag_repository import RagRepository
+from app.repositories.multi_agent_repository import MultiAgentRunRepository
 from app.services.analysis_service import AnalysisService
 from app.services.auth_service import AuthService
 from app.services.audit_service import AuditService
 from app.services.document_service import DocumentService
 from app.services.pdf_extractor import PdfTextExtractor
 from app.services.rag_service import RagService
+from app.services.multi_agent_service import MultiAgentWorkflowService
 from app.services.tool_calling_service import ToolCallingService
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/login")
@@ -70,6 +72,28 @@ def get_rag_service(request: Request, session: Session = Depends(get_session)):
         request.app.state.rag_answer_provider,
         settings.rag_max_results,
         settings.rag_min_similarity,
+    )
+
+
+def get_multi_agent_workflow_service(
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    settings = request.app.state.settings
+    provider = request.app.state.llm_provider
+    return MultiAgentWorkflowService(
+        MultiAgentRunRepository(session, AuditLogRepository(session)),
+        settings.upload_dir,
+        PdfTextExtractor(
+            settings.max_analysis_pages,
+            settings.max_analysis_text_chars,
+            settings.ocr_languages,
+            settings.ocr_page_timeout_seconds,
+        ),
+        request.app.state.multi_agent_graph,
+        provider.name if provider is not None else "disabled",
+        provider.model if provider is not None else "",
+        settings.multi_agent_run_stale_seconds,
     )
 
 

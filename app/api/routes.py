@@ -8,6 +8,7 @@ from app.api.dependencies import (
     get_document_service,
     require_roles,
     get_rag_service,
+    get_multi_agent_workflow_service,
 )
 from app.domain.models import User
 from app.domain.schemas import (
@@ -18,6 +19,7 @@ from app.domain.schemas import (
     DocumentType,
     HumanReview,
     RagIndexResponse,
+    MultiAgentWorkflowResponse,
     ReviewResponse,
     UserRole,
     WorkflowState,
@@ -26,6 +28,7 @@ from app.domain.schemas import (
 from app.services.analysis_service import AnalysisService
 from app.services.document_service import DocumentService
 from app.services.rag_service import RagService
+from app.services.multi_agent_service import MultiAgentWorkflowService
 
 router = APIRouter(prefix="/documents", tags=["Documentos"])
 ALL_ROLES = (UserRole.admin, UserRole.supervisor, UserRole.analyst)
@@ -152,6 +155,30 @@ def index_document(
     service: RagService = Depends(get_rag_service),
 ):
     return service.index_document(document_id, user)
+
+
+@router.post(
+    "/{document_id}/multi-agent-analysis",
+    response_model=MultiAgentWorkflowResponse,
+)
+def run_multi_agent_analysis(
+    document_id: int,
+    user: User = Depends(get_current_user),
+    service: MultiAgentWorkflowService = Depends(get_multi_agent_workflow_service),
+):
+    return service.run(document_id, user)
+
+
+@router.get(
+    "/{document_id}/multi-agent-analysis",
+    response_model=MultiAgentWorkflowResponse,
+)
+def get_multi_agent_analysis(
+    document_id: int,
+    _: User = Depends(get_current_user),
+    service: MultiAgentWorkflowService = Depends(get_multi_agent_workflow_service),
+):
+    return service.get_latest(document_id)
 
 
 @router.post("/{document_id}/workflow/transitions", response_model=DocumentResponse)

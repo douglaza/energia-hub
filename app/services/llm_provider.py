@@ -160,6 +160,12 @@ def build_llm_provider(settings: Settings) -> LLMProvider | None:
         if settings.openai_api_key is None:
             raise ValueError("OPENAI_API_KEY is required when LLM_PROVIDER=openai.")
         api_key = settings.openai_api_key.get_secret_value()
+        # api_key = (
+        #     settings.openai_api_key.get_secret_value()
+        #     if settings.openai_api_key
+        #     else "ollama"          # Ollama ignora, mas o SDK exige não-None
+        # )
+        client = OpenAI(api_key=api_key, base_url=base_url)
     elif base_url is None:
         # base_url = "http://localhost:11434/v1"
         base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434/v1")

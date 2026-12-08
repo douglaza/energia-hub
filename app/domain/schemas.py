@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from enum import Enum
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 
@@ -113,6 +114,95 @@ class AnalysisResponse(BaseModel):
     @classmethod
     def normalize_utc(cls, value: datetime) -> datetime:
         return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+class MultiAgentStep(str, Enum):
+    classifier = "classifier"
+    extractor = "extractor"
+    compliance = "compliance"
+    reviewer = "reviewer"
+
+
+class MultiAgentRunStatus(str, Enum):
+    queued = "queued"
+    running = "running"
+    failed = "failed"
+    succeeded = "succeeded"
+
+
+class DocumentClassification(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    document_type: DocumentType
+    confidence: float = Field(ge=0, le=1)
+    rationale: str = Field(min_length=1, max_length=500)
+
+
+class ExtractedEntities(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+        allow_inf_nan=False,
+    )
+    supplier: str | None = Field(default=None, min_length=1, max_length=200)
+    contract_value: float | None = None
+    dates_or_periods: list[str] = Field(max_length=10)
+    key_facts: list[str] = Field(max_length=10)
+
+    @field_validator("contract_value", mode="before")
+    @classmethod
+    def require_json_number(cls, value: object) -> object:
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, (int, float))
+        ):
+            raise ValueError("contract_value must be a JSON number or null")
+        return value
+
+
+class ComplianceFinding(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    severity: Literal["low", "medium", "high"]
+    concern: str = Field(min_length=1, max_length=600)
+    evidence_excerpt: str | None = Field(default=None, max_length=400)
+    suggested_check: str = Field(min_length=1, max_length=600)
+
+
+class ComplianceAssessment(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    findings: list[ComplianceFinding] = Field(max_length=10)
+    limitations: list[str] = Field(max_length=10)
+
+
+class ReviewerChecklistItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    check: str = Field(min_length=1, max_length=400)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class HumanReviewerChecklist(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    items: list[ReviewerChecklistItem] = Field(min_length=1, max_length=15)
+
+
+class MultiAgentOutputs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    classification: DocumentClassification | None = None
+    extraction: ExtractedEntities | None = None
+    compliance: ComplianceAssessment | None = None
+    reviewer_checklist: HumanReviewerChecklist | None = None
+
+
+class MultiAgentWorkflowResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    run_id: str = Field(min_length=1, max_length=36)
+    document_id: int
+    source_sha256: str = Field(min_length=64, max_length=64)
+    status: MultiAgentRunStatus
+    current_step: MultiAgentStep | None
+    completed_steps: list[MultiAgentStep]
+    outputs: MultiAgentOutputs
+    error_code: str | None
+    created_at: datetime
+    updated_at: datetime
 
 
 class AssistantQueryRequest(BaseModel):

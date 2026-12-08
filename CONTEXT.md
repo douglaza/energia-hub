@@ -8,21 +8,21 @@ A análise usa PyMuPDF e, quando necessário, Tesseract OCR; OpenAI ou Ollama po
 
 ## Componentes e responsabilidades
 
-- `main.py`: fábrica da aplicação, ciclo de vida e endpoint de saúde; valida a chave JWT, configura engine/sessões, cria/fecha clientes LLM e inicializa embeddings/Agno quando RAG está habilitado. Importar o módulo não cria diretórios nem conecta ao banco.
-- `app/api/routes.py` e `app/api/assistant_routes.py`: rotas de documentos, análise, indexação RAG e consulta do assistente, validação HTTP e upload; operações exigem usuário autenticado. Não devem conter SQL.
+- `main.py`: fábrica da aplicação, ciclo de vida e endpoint de saúde; valida a chave JWT, configura engine/sessões, cria/fecha clientes LLM, inicializa embeddings/Agno quando RAG está habilitado e PostgreSQLSaver/LangGraph quando multiagentes estão habilitados. Importar o módulo não cria diretórios nem conecta ao banco.
+- `app/api/routes.py` e `app/api/assistant_routes.py`: rotas de documentos, análise, indexação RAG, execução/consulta multiagente e consulta do assistente, validação HTTP e upload; operações exigem usuário autenticado. Não devem conter SQL.
 - `app/api/auth_routes.py`: endpoints `/login`, `/refresh` e `/audit-logs`.
-- `app/api/dependencies.py`: injeta sessão por requisição, resolve usuário pelo access token e aplica dependências de autorização por perfil; configura os serviços de documento, análise, tool calling e RAG.
-- `app/domain/schemas.py`: schemas Pydantic v2, enums, validação e formatos de entrada/saída. `HumanReview` não aceita um nome de revisor enviado pelo cliente; `AnalysisResult` valida a saída do modelo; schemas RAG limitam perguntas e incluem fontes rastreáveis.
-- `app/domain/models.py`: modelos ORM de `Document` (com status de revisão e estado de workflow separados), `Analysis` (resultados versionados e proveniência), `DocumentChunk` (trecho, página e embedding pgvector), `Review`, `User`, `RefreshToken` e `AuditLog`.
+- `app/api/dependencies.py`: injeta sessão por requisição, resolve usuário pelo access token e aplica dependências de autorização por perfil; configura os serviços de documento, análise, tool calling, RAG e multiagentes.
+- `app/domain/schemas.py`: schemas Pydantic v2, enums, validação e formatos de entrada/saída. `HumanReview` não aceita um nome de revisor enviado pelo cliente; `AnalysisResult` valida a saída do modelo; schemas RAG limitam perguntas e incluem fontes rastreáveis; contratos multiagentes validam as saídas de cada etapa.
+- `app/domain/models.py`: modelos ORM de `Document` (com status de revisão e estado de workflow separados), `Analysis` (resultados versionados e proveniência), `DocumentChunk` (trecho, página e embedding pgvector), `MultiAgentRun` (execução, etapa, resultados e falha), `Review`, `User`, `RefreshToken` e `AuditLog`.
 - `app/core/security.py`: hash/validação de senha, normalização de username e validação de `JWT_SECRET_KEY`.
 - `app/core/config.py`: configurações via `pydantic-settings` e `.env`, incluindo segredo JWT e durações dos tokens.
 - `app/core/database.py`: configuração da engine PostgreSQL/psycopg e sessões SQLAlchemy.
-- `app/services/`: regras de documentos, autenticação, extração de PDF/OCR, tool calling e RAG. `rag_service.py` coordena extração, chunking por página, embeddings, recuperação com fontes e resposta Agno; `rag_provider.py` encapsula embeddings e agente.
-- `app/repositories/`: SQL para documentos, análises, chunks vetoriais, usuários/tokens e auditoria; a busca pgvector e persistência de chunks ficam em `rag_repository.py`.
+- `app/services/`: regras de documentos, autenticação, extração de PDF/OCR, tool calling, RAG e multiagentes. `rag_service.py` coordena extração, chunking por página, embeddings, recuperação com fontes e resposta Agno; `multi_agent_graph.py` define os nós LangGraph e `multi_agent_service.py` coordena execução, retomada e integração com o domínio.
+- `app/repositories/`: SQL para documentos, análises, chunks vetoriais, execuções multiagentes, usuários/tokens e auditoria; a busca pgvector e persistência de chunks ficam em `rag_repository.py`, e a execução/etapas multiagentes em `multi_agent_repository.py`.
 - `app/cli.py`: provisiona contas locais sem cadastro público; solicita a senha sem exibi-la.
 - `migrations/`: histórico versionado do schema via Alembic.
 - PostgreSQL com extensão pgvector: persistência em Docker Compose; `data/uploads/`: PDFs com nomes internos gerados, em volume persistente.
-- PyMuPDF extrai texto e Tesseract trata páginas digitalizadas; um cliente OpenAI configurado por startup acessa OpenAI ou uma API compatível do Ollama. Agno e o embedder escolhido só são inicializados no startup quando `RAG_ENABLED=true`.
+- PyMuPDF extrai texto e Tesseract trata páginas digitalizadas; um cliente OpenAI configurado por startup acessa OpenAI ou uma API compatível do Ollama. Agno e o embedder escolhido só são inicializados no startup quando `RAG_ENABLED=true`; LangGraph e o pool de checkpoints só são inicializados quando `MULTI_AGENT_ENABLED=true`.
 - `tests/`: testes pytest com banco PostgreSQL dedicado e diretórios temporários para uploads.
 
 Fluxo de dependências:
@@ -48,6 +48,10 @@ Repositórios (SQLAlchemy / consultas SQL)
         +----> ferramentas allowlist → repositórios → PostgreSQL
         |
         +----> Agno RAG → embeddings → repositório pgvector → fontes por documento/página
+        |
+        +----> LangGraph → Classifier → Extractor → Compliance → Reviewer
+                     |                         |
+                     +---- PostgreSQLSaver ----+----> resultados versionados/auditoria
 ```
 
 ## Autenticação e autorização
@@ -61,6 +65,9 @@ Repositórios (SQLAlchemy / consultas SQL)
 - `/audit-logs` é acessível a Admin e Supervisor; registra `document_created`, `document_uploaded`, `workflow_transitioned`, `analysis_requested`, `analysis_succeeded`, `analysis_failed`, `tool_invoked`, `tool_invocation_denied`, `tool_invocation_failed`, eventos de autenticação/refresh e `review_approved`/`review_rejected`. Conteúdo de documentos, perguntas, argumentos de busca, senhas, tokens e respostas completas do modelo não são incluídos nos eventos.
 - `POST /assistant/query` exige usuário autenticado. As três ferramentas são read-only e respeitam o acesso a metadados já concedido aos perfis autenticados. Chamadas e negações ficam auditadas sem pergunta ou argumentos de busca.
 - `POST /assistant/rag` e `POST /documents/{id}/index` exigem autenticação. RAG usa somente PDFs enviados, registra fontes por página e audita sucesso/falha sem pergunta ou conteúdo. Indexação e respostas não mudam workflow nem status de revisão.
+- O workflow multiagente é opcional (`MULTI_AGENT_ENABLED=false` por padrão) e exige um provedor LLM ativo. `POST` e `GET /documents/{id}/multi-agent-analysis` executam/retomam e consultam a execução; os quatro nós sequenciais produzem classificação, extração, triagem documental preliminar e checklist humano com schemas Pydantic.
+- O estado de domínio e os resultados validados por etapa ficam em `multi_agent_runs`; o checkpoint do grafo fica nas tabelas gerenciadas por PostgreSQLSaver. O texto extraído é passado pelo contexto de runtime e não é serializado no estado/checkpoint do LangGraph. Os resultados podem conter dados do documento. Reexecuções reutilizam etapas concluídas; uma execução ativa não pode ser reclamada antes do limite de inatividade configurado.
+- Multiagentes só aceita documentos enviados, ainda `pending_review` e em `PROCESSING`, `ANALYZED` ou `PENDING_REVIEW`. O fluxo não altera estado, status ou revisão; Compliance não emite parecer jurídico/regulatório, e Reviewer não decide. A decisão humana continua exclusiva de `POST /documents/{id}/review`.
 - Análises de PDF são opcionais (`LLM_PROVIDER=disabled` por padrão); OpenAI exige `OPENAI_API_KEY`, Ollama usa endpoint compatível com API OpenAI. O cliente é criado e fechado no lifespan da aplicação.
 
 ## Workflow, fluxo principal e invariantes
@@ -82,11 +89,12 @@ Repositórios (SQLAlchemy / consultas SQL)
 
 ## Ferramentas e execução
 
-- Python 3.11+; FastAPI, Pydantic v2, SQLAlchemy 2.1, PostgreSQL/psycopg/pgvector, Alembic, PyMuPDF, pytesseract, Agno e sentence-transformers.
+- Python 3.11+; FastAPI, Pydantic v2, SQLAlchemy 2.1, PostgreSQL/psycopg/pgvector, Alembic, PyMuPDF, pytesseract, Agno, LangGraph/PostgreSQLSaver e sentence-transformers.
 - PyJWT para tokens; `pwdlib[argon2]` para hash; `python-multipart` para formulários/upload; Uvicorn para servir a API.
 - Docker Compose executa API e banco; `/docs` expõe Swagger UI e `/redoc` a documentação alternativa.
 - Tesseract OCR é instalado na imagem Docker com português e inglês. `LLM_PROVIDER` escolhe `disabled`, `openai` ou `ollama`.
 - `RAG_ENABLED` controla a inicialização do agente Agno e do embedder. Embeddings locais usam Sentence Transformers; embeddings externos podem usar uma API OpenAI-compatible. Ambos devem produzir 384 dimensões para a tabela vetorial.
+- `MULTI_AGENT_ENABLED` controla a inicialização do grafo e do pool/checkpointer PostgreSQL; exige `LLM_PROVIDER=openai` ou `ollama`. O pool e PostgreSQLSaver são criados e fechados no lifespan da API; o endpoint usa uma sessão SQLAlchemy injetada por requisição.
 - pytest e HTTPX para testes; `TEST_DATABASE_URL` deve apontar ao banco PostgreSQL dedicado `energia_test`.
 
 Configure `.env` antes de iniciar: copie `.env.example`, gere uma chave com `openssl rand -hex 32` e substitua o placeholder `JWT_SECRET_KEY`; também troque a senha local de PostgreSQL. O Compose aplica migrações e inicia a API. Em seguida, crie o primeiro usuário:
@@ -108,6 +116,7 @@ Para executar Uvicorn no host, suba só `postgres` com `docker compose up -d pos
 - Restringir endpoints novos por autenticação e perfil; não criar cadastro público ou devolver hashes, tokens ou segredos.
 - Tool calling deve manter allowlist explícita, argumentos validados, limite de chamadas, autorização por ferramenta e auditoria sem conteúdo sensível. Nunca oferecer ferramentas de aprovação/rejeição ou SQL arbitrário.
 - RAG deve limitar-se a fontes carregadas/autorizadas, preservar documento e página de cada trecho, aplicar limiar de similaridade e declarar evidência insuficiente. Não persistir perguntas ou conteúdo nos logs e nunca produzir decisão automática.
+- O grafo multiagente deve manter nós sequenciais e saídas estruturadas, persistir resultados por etapa para retomada e não guardar texto bruto no estado/checkpoint. Prompts tratam conteúdo documental e resultados de agentes como dados não confiáveis; nenhum agente pode aprovar, rejeitar ou avançar workflow.
 - Configurar recursos durante o startup e injetar sessões por requisição. Imports não devem conectar/criar banco ou diretórios.
 - Manter explícitos erros de domínio/HTTP; não substituir erros por sucesso ou defaults silenciosos.
 - Criar testes focados para novos comportamentos e executar os testes existentes relacionados; persistência deve ser testada com PostgreSQL.
@@ -131,8 +140,10 @@ Para executar Uvicorn no host, suba só `postgres` com `docker compose up -d pos
 | POST | `/documents/{document_id}/analysis` | Autenticado; solicitar análise estruturada de PDF |
 | GET | `/documents/{document_id}/analyses` | Autenticado; consultar versões e falhas da análise |
 | POST | `/documents/{document_id}/index` | Autenticado; indexar trechos do PDF no pgvector |
+| POST | `/documents/{document_id}/multi-agent-analysis` | Autenticado; executar ou retomar o workflow multiagente |
+| GET | `/documents/{document_id}/multi-agent-analysis` | Autenticado; consultar execução multiagente mais recente |
 | POST | `/documents/{document_id}/workflow/transitions` | Autenticado; avançar etapa permitida |
 | POST | `/documents/{document_id}/review` | Admin/Supervisor; decisão humana explícita |
 | GET | `/documents/{document_id}/reviews` | Autenticado; histórico da revisão |
 
-Mais detalhes de uso e configuração do provedor de IA estão no `README.md`; os tutoriais de segurança e workflow estão em `data/tutorials/03-tutorial-seguranca-governanca.html` e `data/tutorials/04-tutorial-workflow-corporativo.html`; as fases futuras estão em `CRONOGRAMA.md`.
+Mais detalhes de uso e configuração dos provedores de IA estão no `README.md`; os tutoriais de segurança, workflow e multiagentes estão em `data/tutorials/03-tutorial-seguranca-governanca.html`, `data/tutorials/04-tutorial-workflow-corporativo.html` e `data/tutorials/08-tutorial-multiagentes-langgraph.html`; as fases futuras estão em `CRONOGRAMA.md`.

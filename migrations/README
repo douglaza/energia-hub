@@ -22,6 +22,8 @@ python -m alembic upgrade head
   `document_chunks`, com embeddings de 384 dimensões, posição/página do trecho e índice HNSW.
 - `f82d4c610a3b_add_embedding_model_metadata`: registra o provedor/modelo do embedding em
   cada trecho para impedir buscas cruzadas entre espaços vetoriais incompatíveis.
+- `ab86c2e41d5f_add_multi_agent_workflows`: persiste execuções multiagentes e resultados
+  validados por etapa, com estado, etapa atual, hash de origem e auditoria.
 
 A migração de Segurança e Governança cria as tabelas `users`, `refresh_tokens`
 e `audit_logs`, além de adicionar `reviews.reviewer_user_id`. Revisões históricas
@@ -53,6 +55,22 @@ exclusão do documento remove os trechos em cascata. O índice HNSW acelera a
 busca por distância cosseno. O downgrade remove a tabela e seus índices, mas
 mantém a extensão, que pode ser compartilhada por outros recursos do banco.
 
+A migração da Fase 8 cria `multi_agent_runs`, uma execução por documento e hash do
+PDF. A tabela guarda status, etapa atual, resultados estruturados, provedor/modelo,
+código de falha e usuário que iniciou o fluxo. A chave estrangeira remove execuções
+quando o documento é removido; o vínculo com usuário é preservado como nulo quando
+uma conta é excluída.
+
+Os checkpoints internos de LangGraph são gerenciados pelo `PostgresSaver`, não por
+Alembic: quando `MULTI_AGENT_ENABLED=true`, o startup configura o saver e executa
+`setup()` para criar/atualizar suas tabelas próprias. A migração Alembic versiona
+somente os dados do domínio (`multi_agent_runs`). O texto extraído do PDF é passado
+ao grafo no contexto de runtime e não é guardado nos checkpoints; saídas
+estruturadas do modelo podem conter dados do documento e são persistidas na tabela
+de domínio para permitir consulta e retomada. O autogenerate Alembic exclui as
+tabelas internas conhecidas do LangGraph para não propor removê-las como se fossem
+parte do schema da aplicação.
+
 ## Criar uma migração
 
 Depois de alterar os modelos, gere uma revisão candidata e confira o arquivo
@@ -70,5 +88,6 @@ testes; nunca configure `TEST_DATABASE_URL` para o banco de desenvolvimento.
 Veja [CONTEXT.md](../CONTEXT.md) para os invariantes arquiteturais e o
 [tutorial da Fase 3](../data/tutorials/03-tutorial-seguranca-governanca.html)
 para configurar autenticação, provisionar o primeiro usuário e testar os
-perfis. O [README principal](../README.md) explica a sequência de transições e
-como a revisão humana conclui o workflow.
+perfis. O [tutorial da Fase 8](../data/tutorials/08-tutorial-multiagentes-langgraph.html)
+explica a configuração e a persistência do workflow multiagente. O [README principal](../README.md)
+explica a sequência de transições e como a revisão humana conclui o workflow.

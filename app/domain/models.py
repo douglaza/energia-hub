@@ -151,3 +151,41 @@ class DocumentChunk(Base):
     content: Mapped[str] = mapped_column(Text)
     embedding: Mapped[list[float]] = mapped_column(Vector(384))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class MultiAgentRun(Base):
+    __tablename__ = "multi_agent_runs"
+    __table_args__ = (
+        UniqueConstraint(
+            "document_id",
+            "source_sha256",
+            name="uq_multi_agent_runs_document_source",
+        ),
+        CheckConstraint(
+            "status IN ('queued', 'running', 'failed', 'succeeded')",
+            name="ck_multi_agent_runs_status",
+        ),
+        CheckConstraint(
+            "current_step IS NULL OR current_step IN "
+            "('classifier', 'extractor', 'compliance', 'reviewer')",
+            name="ck_multi_agent_runs_current_step",
+        ),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    document_id: Mapped[int] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    source_sha256: Mapped[str] = mapped_column(String(64))
+    provider: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str] = mapped_column(String(120))
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    current_step: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    results: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    created_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )

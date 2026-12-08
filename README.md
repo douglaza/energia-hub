@@ -13,6 +13,7 @@ Python 3.11+, verificado com Python 3.13. PostgreSQL persiste os dados, Alembic 
 - [Tutorial didático da Fase 5 - IA Generativa](data/tutorials/05-tutorial-ia-generativa.html): mostra como instalar e configurar OpenAI ou Ollama, analisar um PDF e interpretar resultados e falhas.
 - [Tutorial didático da Fase 6 - Tool Calling](data/tutorials/06-tutorial-tool-calling.html): explica as ferramentas read-only, o endpoint do assistente, permissões, validação e auditoria.
 - [Tutorial didático da Fase 7 - RAG com pgvector](data/tutorials/07-tutorial-rag-pgvector.html): apresenta embeddings, configuração dos provedores, indexação dos PDFs, busca semântica e interpretação das fontes.
+- [Tutorial didático da Fase 8 - Multiagentes com LangGraph](data/tutorials/08-tutorial-multiagentes-langgraph.html): apresenta os quatro agentes, execução, retomada, checkpoints e revisão humana.
 - [Contexto do projeto](CONTEXT.md): responsabilidades dos componentes, invariantes e orientações para futuras mudanças.
 
 ## Execução rápida
@@ -115,6 +116,8 @@ Tipos: `contract`, `technical_report`, `service_order`, `regulatory_opinion`, `c
 | POST | `/documents/{id}/analysis` | Extrai e analisa PDF; cria nova versão de sugestão |
 | GET | `/documents/{id}/analyses` | Lista análises versionadas e falhas |
 | POST | `/documents/{id}/index` | Extrai, divide e indexa PDF para busca semântica |
+| POST | `/documents/{id}/multi-agent-analysis` | Executa ou retoma o fluxo multiagente |
+| GET | `/documents/{id}/multi-agent-analysis` | Consulta o resultado mais recente do fluxo multiagente |
 | POST | `/documents/{id}/workflow/transitions` | Avança uma transição válida do workflow |
 | POST | `/documents/{id}/review` | Aprovação/rejeição explícita |
 | GET | `/documents/{id}/reviews` | Histórico da decisão |
@@ -269,6 +272,33 @@ A resposta traz `answer` e `sources`. Cada fonte inclui referência, título, ID
 
 Os eventos `rag_indexed`, `rag_index_failed`, `rag_query` e `rag_query_failed` aparecem em `audit_logs`; não incluem pergunta, conteúdo do PDF, trecho recuperado ou embedding. O endpoint exige autenticação, usa a permissão de leitura já aplicada aos documentos e compartilha as mesmas limitações de privacidade dos provedores escolhidos. A resposta é uma sugestão rastreável, não um parecer oficial, regulatório ou jurídico.
 
+## Multiagentes com LangGraph (Fase 8)
+
+O workflow multiagente é opcional e vem desabilitado por padrão (`MULTI_AGENT_ENABLED=false`). Quando habilitado, o endpoint `POST /documents/{id}/multi-agent-analysis` executa quatro etapas sequenciais com saídas Pydantic estruturadas: `Classifier` sugere o tipo documental; `Extractor` identifica entidades e fatos explícitos; `Compliance` aponta lacunas documentais preliminares; e `Reviewer` gera um checklist para conferência humana. O `GET` no mesmo caminho consulta a execução mais recente.
+
+Para habilitar, configure no `.env` um provedor LLM já funcional conforme a seção [IA Generativa](#ia-generativa), e acrescente:
+
+```dotenv
+MULTI_AGENT_ENABLED=true
+MULTI_AGENT_MAX_OUTPUT_TOKENS=1200
+MULTI_AGENT_RUN_STALE_SECONDS=1200
+```
+
+Por exemplo, com Ollama no host e a API no Docker, mantenha `LLM_PROVIDER=ollama`, o modelo instalado em `LLM_MODEL` e `LLM_BASE_URL=http://host.docker.internal:11434/v1`. Com OpenAI, use `LLM_PROVIDER=openai`, configure `LLM_MODEL` e `OPENAI_API_KEY`. O fluxo faz quatro chamadas sequenciais ao provedor; o consumo e o tempo dependem do PDF, modelo e limites configurados. Consulte o tutorial da Fase 8 para iniciar o serviço e exercitar os endpoints.
+
+Reconstrua a API do Compose para carregar a configuração e as dependências; a migração de domínio é aplicada pelo startup já existente. O LangGraph cria/atualiza suas próprias tabelas de checkpoint no startup quando a fase está habilitada:
+
+```bash
+docker compose up -d --build api
+docker compose logs -f api
+```
+
+Com Uvicorn no host, instale os pacotes de `requirements.txt`, aplique `python -m alembic upgrade head` e reinicie a API. A conexão persistente do LangGraph usa a mesma URL PostgreSQL da aplicação.
+
+Uma execução exige PDF enviado e documento ainda `pending_review` no estado `PROCESSING`, `ANALYZED` ou `PENDING_REVIEW`. Os resultados validados de cada etapa são persistidos em `multi_agent_runs`; se uma etapa posterior falhar, uma nova chamada retoma pelas etapas ainda incompletas, sem repetir chamadas concluídas. Checkpoints de orquestração ficam nas tabelas gerenciadas pelo LangGraph. O texto extraído é passado em contexto de execução, não armazenado no estado/checkpoint do grafo; resultados estruturados podem conter fatos do documento e ficam persistidos para consulta.
+
+O fluxo não altera `status`, `workflow_state` nem cria revisão. A etapa `Compliance` é uma triagem documental preliminar, não uma avaliação jurídica/regulatória; o `Reviewer` fornece itens de conferência, nunca aprova nem rejeita. A decisão permanece exclusivamente no endpoint de revisão humana. As execuções e etapas geram eventos de auditoria sem armazenar o texto do PDF ou prompts.
+
 ## Testes
 
 Os testes também usam PostgreSQL, em um banco separado (`energia_test`) criado na primeira inicialização do serviço. Com o `.env` configurado:
@@ -283,7 +313,7 @@ python -m pytest
 
 No Windows PowerShell, ative o ambiente com `.venv\Scripts\Activate.ps1`. As migrações são aplicadas automaticamente ao banco de teste antes da suíte; cada teste limpa os registros no banco dedicado e usa diretório temporário para uploads. Nunca configure `TEST_DATABASE_URL` para apontar ao banco de desenvolvimento.
 
-Os testes cobrem autenticação, rotação de refresh tokens, permissões por perfil, identidade do revisor, auditoria atômica, transições válidas/inválidas e concorrentes, análise versionada, hash de origem, OCR, respostas estruturadas inválidas, falhas do provedor, tool calling, allowlist, validação/autorização/auditoria das ferramentas, indexação e busca vetorial RAG com fontes por página, ausência de evidências suficientes, estados terminais, HITL, proteção contra sobrescrita, persistência ao reiniciar, upload/download, filtros, uploads inválidos e OpenAPI. `requirements.txt` fixa dependências diretas; `requirements-lock.txt` registra o ambiente completo.
+Os testes cobrem autenticação, rotação de refresh tokens, permissões por perfil, identidade do revisor, auditoria atômica, transições válidas/inválidas e concorrentes, análise versionada, hash de origem, OCR, respostas estruturadas inválidas, falhas do provedor, tool calling, allowlist, validação/autorização/auditoria das ferramentas, indexação e busca vetorial RAG com fontes por página, ausência de evidências suficientes, fluxo multiagente com respostas mockadas, persistência por etapa, retomada sem repetir chamadas e preservação do HITL, estados terminais, proteção contra sobrescrita, persistência ao reiniciar, upload/download, filtros, uploads inválidos e OpenAPI. `requirements.txt` fixa dependências diretas; `requirements-lock.txt` registra o ambiente completo.
 
 ## Estrutura
 
@@ -294,8 +324,8 @@ energia-review-hub/
 │   ├── api/            # Rotas, autenticação e dependências por requisição
 │   ├── core/           # Configuração, conexão, ciclo de vida e segurança
 │   ├── domain/         # Modelos SQLAlchemy e schemas Pydantic v2
-│   ├── repositories/   # Persistência de documentos, análises, usuários e auditoria
-│   └── services/       # Workflow, extração, IA, autenticação e revisão humana
+│   ├── repositories/   # Persistência de documentos, análises, workflows e auditoria
+│   └── services/       # Workflow, extração, IA, LangGraph e revisão humana
 ├── migrations/        # Migrações Alembic
 ├── docker/            # Inicialização do banco de teste
 ├── tests/
@@ -317,7 +347,7 @@ energia-review-hub/
 - OAuth2 Password Flow com JWT HS256; configure `JWT_SECRET_KEY` com pelo menos 32 caracteres aleatórios. Em produção, use gestão de segredos, rotação de chaves, TLS e um provedor OIDC (Azure AD/Keycloak) em vez do fluxo local de senha.
 - Senhas são armazenadas com Argon2; refresh tokens têm rotação de uso único persistida no PostgreSQL. As contas são criadas pela CLI, sem cadastro público ou API de administração de usuários.
 - `audit_logs` registra criação/upload, autenticação, rotação de token, solicitações/resultados/falhas de análise, workflow e decisões humanas. Admin e Supervisor consultam a trilha.
-- A análise por IA e o RAG são opcionais. A análise via OpenAI/Ollama gera sugestões estruturadas; o RAG em `POST /assistant/rag` recupera trechos de PDFs indexados usando pgvector e Agno. Nenhum deles aprova nem rejeita documentos. O Agno entra nesta Fase 7; as Fases 5 e 6 permanecem como entregues, sem refatoração retroativa. Multiagentes com LangGraph continuam planejados para a Fase 8.
+- A análise por IA, o RAG e o workflow multiagente são opcionais. A análise via OpenAI/Ollama gera sugestões estruturadas; o RAG em `POST /assistant/rag` recupera trechos de PDFs indexados usando pgvector e Agno; LangGraph coordena as quatro etapas do fluxo multiagente. Nenhum deles aprova nem rejeita documentos. Agno foi introduzido no RAG; as Fases 5 e 6 permanecem como entregues, sem refatoração retroativa.
 - A assinatura `%PDF-` é uma verificação básica, não valida a estrutura inteira do PDF nem detecta malware. A leitura segura, antivírus e proteção de arquivos virão depois.
 - PostgreSQL e uploads persistidos em volumes locais; backups devem incluir **banco e volume de arquivos juntos**. Transações protegem decisão e histórico, mas banco e sistema de arquivos não compartilham uma transação distribuída: encerramento abrupto durante upload pode deixar um arquivo órfão.
 - As migrações são executadas automaticamente no startup do container da API. Para executar a aplicação fora do Compose, configure `DATABASE_URL`, aplique `alembic upgrade head` e então inicie o Uvicorn.

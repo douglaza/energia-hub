@@ -1,5 +1,8 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
+from langgraph.checkpoint.postgres import PostgresSaver
+from psycopg_pool import ConnectionPool
+from sqlalchemy.engine import make_url
 from app.api.assistant_routes import router as assistant_router
 from app.api.auth_routes import router as auth_router
 from app.api.routes import router
@@ -13,6 +16,7 @@ from app.services.rag_provider import (
     build_embedding_provider,
     build_rag_answer_provider,
 )
+from app.services.multi_agent_graph import build_multi_agent_graph
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -27,12 +31,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine, session_factory = build_database(config.database_url)
         provider = None
         embedding_provider: AgnoEmbeddingProvider | None = None
+        checkpoint_pool: ConnectionPool | None = None
         app.state.settings = config
         app.state.session_factory = session_factory
+        app.state.multi_agent_graph = None
         try:
             provider = build_llm_provider(config)
             if config.rag_enabled:
                 embedding_provider = build_embedding_provider(config)
+            if config.multi_agent_enabled:
+                if provider is None:
+                    raise ValueError(
+                        "LLM_PROVIDER must be configured for the multi-agent workflow."
+                    )
+                checkpoint_url = make_url(config.database_url).set(
+                    drivername="postgresql"
+                )
+                checkpoint_pool = ConnectionPool(
+                    conninfo=checkpoint_url.render_as_string(hide_password=False),
+                    min_size=1,
+                    max_size=4,
+                    kwargs={"autocommit": True, "prepare_threshold": 0},
+                    open=False,
+                )
+                checkpoint_pool.open(wait=True)
+                checkpointer = PostgresSaver(checkpoint_pool)
+                checkpointer.setup()
+                app.state.multi_agent_graph = build_multi_agent_graph(
+                    provider,
+                    checkpointer,
+                    config.multi_agent_max_output_tokens,
+                )
             answer_provider: AgnoRagAnswerProvider | None = (
                 build_rag_answer_provider(provider) if config.rag_enabled else None
             )
@@ -43,6 +72,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             if embedding_provider is not None:
                 embedding_provider.close()
+            if checkpoint_pool is not None:
+                checkpoint_pool.close()
             if provider is not None:
                 provider.close()
             engine.dispose()

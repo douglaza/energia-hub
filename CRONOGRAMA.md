@@ -115,7 +115,7 @@ class AnalysisResult(BaseModel):
 
 **Aceite atendido:** consultas estruturadas retornam metadados autorizados; argumentos inválidos e tentativas sem permissão são negados e auditados; ferramentas não alteram dados nem tomam decisões humanas. Testes cobrem o fluxo, autorização, auditoria, argumentos inválidos e ausência de ferramentas de escrita.
 
-## Fase 7 — RAG com pgvector [concluída]: 3–4 dias (estimativa anterior)
+## Fase 7 — RAG com pgvector [concluída]:
 
 **Objetivo:** fundamentar respostas em evidências recuperáveis e rastreáveis.
 
@@ -127,15 +127,22 @@ class AnalysisResult(BaseModel):
 
 **Aceite:** documentos são indexados de forma idempotente; resultados apontam documento, página e trecho; testes verificam recuperação em conjunto fixo e resposta sem evidência; embeddings/configuração são consistentes; nenhuma resposta é apresentada como parecer oficial ou decisão de revisão.
 
-## Fase 8 — Multiagentes (LangGraph): 2–3 dias (estimativa anterior)
+## Fase 8 — Multiagentes (LangGraph) [concluída]:
 
 **Objetivo:** orquestrar etapas especializadas somente depois que os fluxos single-agent, tool calling e RAG estiverem testados.
 
-**Implementar:** agentes `Classifier` (classificar documento), `Extractor` (extrair entidades), `Compliance` (apontar questões de conformidade) e `Reviewer` (gerar checklist humano), coordenados por LangGraph. Reutilizar Agno quando apropriado para agentes/tooling, mantendo LangGraph como orquestrador explícito. Definir contratos, idempotência, estado durável e retomada de falhas.
+**Entregue:**
+
+- `POST /documents/{id}/multi-agent-analysis` executa ou retoma quatro etapas sequenciais LangGraph; o `GET` no mesmo caminho consulta a execução mais recente.
+- `Classifier`, `Extractor`, `Compliance` e `Reviewer` usam contratos Pydantic/JSON estruturados. A triagem de Compliance é documental e preliminar; o checklist do Reviewer serve à conferência humana.
+- `MULTI_AGENT_ENABLED=false` por padrão. Quando habilitado, o startup configura LangGraph com `PostgresSaver`; o provedor OpenAI-compatible existente é reutilizado para as quatro chamadas.
+- Alembic cria `multi_agent_runs` para estado de domínio, resultados por etapa, hash da origem, etapa atual e falhas. Os checkpoints do LangGraph ficam em tabelas próprias gerenciadas pelo `PostgresSaver`.
+- A retomada reutiliza resultados persistidos e não repete etapas concluídas. Texto extraído é passado em contexto de runtime, não persistido no estado/checkpoint.
+- Execuções e etapas são auditadas sem gravar texto do PDF ou prompts. Nenhuma etapa muda status/workflow ou registra aprovação/rejeição.
 
 **Demonstra:** agentes e orquestração de fluxos complexos.
 
-**Aceite:** cada etapa é rastreável; falhas podem ser retomadas sem duplicar análises; checklist final exige decisão humana.
+**Aceite atendido:** etapas e falhas são consultáveis/auditáveis; os testes de integração verificam saídas estruturadas, idempotência, retomada sem repetir chamadas concluídas e preservação do workflow/revisão humana. O checklist final exige conferência humana; aprovação/rejeição continuam exclusivas da revisão explícita.
 
 ## Fase 9 — Observabilidade: 4–5 dias (estimativa anterior conjunta com entrega)
 
@@ -172,7 +179,7 @@ class AnalysisResult(BaseModel):
 5. ✅ Fase 5 — IA Generativa (Structured Output)
 6. ✅ Fase 6 — Tool Calling
 7. ✅ Fase 7 — RAG com pgvector
-8. Fase 8 — Multiagentes (LangGraph)
+8. ✅ Fase 8 — Multiagentes (LangGraph)
 9. Fase 9 — Observabilidade
 10. Fase 10 — Azure DevOps + CI/CD
 

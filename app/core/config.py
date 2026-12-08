@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     rag_embedding_api_key: SecretStr | None = None
     rag_max_results: int = Field(default=5, ge=1, le=10)
     rag_min_similarity: float = Field(default=0.3, ge=-1, le=1)
+    multi_agent_enabled: bool = False
+    multi_agent_max_output_tokens: int = Field(default=1200, ge=128, le=4000)
+    multi_agent_run_stale_seconds: int = Field(default=1200, ge=60, le=7200)
 
     @model_validator(mode="after")
     def validate_llm_configuration(self):
@@ -50,4 +53,8 @@ class Settings(BaseSettings):
                     "RAG_EMBEDDING_API_KEY or OPENAI_API_KEY is required when "
                     "RAG_EMBEDDING_PROVIDER=openai and RAG_ENABLED=true."
                 )
+        if self.multi_agent_enabled and self.llm_provider == "disabled":
+            raise ValueError(
+                "LLM_PROVIDER must be configured when MULTI_AGENT_ENABLED=true."
+            )
         return self

@@ -18,9 +18,7 @@ __pycache__/
 /data/uploads/
 
 # Local example document
-/contrato_energia.pdf
-/service_order.pdf
-/technical_report.pdf
+*.pdf
 
 # Coverage and OS files
 .coverage
