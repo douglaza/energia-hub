@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: EnergIA
+    orgId: 1
+    folder: EnergIA
+    type: file
+    disableDeletion: true
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards

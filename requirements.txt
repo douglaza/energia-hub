@@ -17,6 +17,10 @@ Pillow==12.0.0
 PyMuPDF==1.26.7
 pytesseract==0.3.13
 sentence-transformers==6.3.0
+prometheus-client==0.23.1
+opentelemetry-api==1.44.0
+opentelemetry-sdk==1.44.0
+opentelemetry-exporter-otlp-proto-grpc==1.44.0
 
 --index-url https://pypi.org/simple
 --find-links https://download.pytorch.org/whl/cpu/torch/

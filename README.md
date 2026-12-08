@@ -1,6 +1,6 @@
 # EnergIA Document Review Hub — Python + PostgreSQL
 
-Plataforma local para cadastrar contratos, laudos técnicos, ordens de serviço, pareceres regulatórios e solicitações de clientes do setor elétrico. A análise generativa oferece sugestões estruturadas; **a pessoa decide e nenhum documento é aprovado automaticamente**.
+Plataforma local para cadastrar contratos, laudos técnicos, ordens de serviço, pareceres regulatórios e solicitações de clientes do setor elétrico. A análise generativa oferece sugestões estruturadas; **a pessoa decide e nenhum documento é aprovado automaticamente**. Métricas e traces locais ajudam a demonstrar os fluxos de IA sem incluir conteúdo documental na telemetria.
 
 Python 3.11+, verificado com Python 3.13. PostgreSQL persiste os dados, Alembic controla a evolução do schema e Docker Compose executa a API e o banco localmente. Não existe integração com a Energisa, Cemig ou ANEEL; os nomes nos exemplos são ilustrativos.
 
@@ -14,6 +14,7 @@ Python 3.11+, verificado com Python 3.13. PostgreSQL persiste os dados, Alembic 
 - [Tutorial didático da Fase 6 - Tool Calling](data/tutorials/06-tutorial-tool-calling.html): explica as ferramentas read-only, o endpoint do assistente, permissões, validação e auditoria.
 - [Tutorial didático da Fase 7 - RAG com pgvector](data/tutorials/07-tutorial-rag-pgvector.html): apresenta embeddings, configuração dos provedores, indexação dos PDFs, busca semântica e interpretação das fontes.
 - [Tutorial didático da Fase 8 - Multiagentes com LangGraph](data/tutorials/08-tutorial-multiagentes-langgraph.html): apresenta os quatro agentes, execução, retomada, checkpoints e revisão humana.
+- [Tutorial didático da Fase 9 - Observabilidade](data/tutorials/09-tutorial-observabilidade.html): mostra métricas Prometheus, dashboard Grafana e traces OpenTelemetry no Jaeger.
 - [Contexto do projeto](CONTEXT.md): responsabilidades dos componentes, invariantes e orientações para futuras mudanças.
 
 ## Execução rápida
@@ -23,7 +24,7 @@ O modo recomendado sobe a API e o PostgreSQL juntos. Na raiz do projeto:
 ```bash
 cp .env.example .env
 # Gere uma chave com `openssl rand -hex 32` e substitua JWT_SECRET_KEY no .env.
-# Troque change-me-local por uma senha local própria também nas URLs do banco.
+# Troque change-me-local por senhas locais próprias no banco e no Grafana.
 docker compose up --build -d
 docker compose ps
 docker compose exec api python -m app.cli create-user --username admin --role admin
@@ -31,7 +32,9 @@ docker compose exec api python -m app.cli create-user --username admin --role ad
 
 O Compose aguarda o PostgreSQL ficar saudável, executa `alembic upgrade head` dentro do container da API e inicia o Uvicorn. **Não é necessário iniciar outro `uvicorn` no host** nesse modo. Abra **http://127.0.0.1:8000/docs** para operar pelo Swagger, ou `/redoc` para ler a documentação. `GET /health` verifica se o processo responde. Para acompanhar a inicialização: `docker compose logs -f api`.
 
-O PostgreSQL persiste no volume `postgres_data` e os uploads no volume `uploaded_documents`. O limite padrão de upload é **10 MiB (10.485.760 bytes)**. Para parar os serviços sem apagar os dados, use `docker compose down` (não use `-v` se quiser preservar os volumes). `.env.example` é apenas um modelo; `.env` contém a configuração local e é ignorado pelo Git. A análise por IA fica desabilitada por padrão e precisa de configuração explícita. Use senhas URL-safe ou codifique caracteres especiais nas URLs. Nunca use credenciais locais em uma implantação compartilhada.
+O Compose também inicia Prometheus, Grafana e Jaeger para observabilidade local. Acesse **http://127.0.0.1:3000** (usuário `admin`, senha `GRAFANA_ADMIN_PASSWORD` do `.env`) para o dashboard; **http://127.0.0.1:16686** mostra os traces; **http://127.0.0.1:9090** abre Prometheus. A API expõe métricas em `/metrics`.
+
+O PostgreSQL persiste no volume `postgres_data`, uploads em `uploaded_documents`, métricas em `prometheus_data` e o estado do Grafana em `grafana_data`. O limite padrão de upload é **10 MiB (10.485.760 bytes)**. Para parar os serviços sem apagar os dados, use `docker compose down` (não use `-v` se quiser preservar os volumes). `.env.example` é apenas um modelo; `.env` contém a configuração local e é ignorado pelo Git. A análise por IA fica desabilitada por padrão e precisa de configuração explícita. Use senhas URL-safe ou codifique caracteres especiais nas URLs. Nunca use credenciais locais em uma implantação compartilhada.
 
 O comando `create-user` solicita a senha duas vezes sem exibi-la e grava somente o hash Argon2. Crie o primeiro usuário com o perfil `admin`; os perfis aceitos são `admin`, `supervisor` e `analyst`. O provisionamento é feito pela CLI e não há cadastro público.
 
@@ -103,6 +106,7 @@ Tipos: `contract`, `technical_report`, `service_order`, `regulatory_opinion`, `c
 | Método | Caminho | Resultado |
 |---|---|---|
 | GET | `/health` | Saúde do processo |
+| GET | `/metrics` | Métricas Prometheus; endpoint local sem autenticação |
 | POST | `/login` | OAuth2 Password Flow; retorna access e refresh tokens |
 | POST | `/refresh` | Rotaciona o refresh token de uso único |
 | GET | `/audit-logs` | Consulta paginada; Admin e Supervisor |
@@ -116,8 +120,8 @@ Tipos: `contract`, `technical_report`, `service_order`, `regulatory_opinion`, `c
 | POST | `/documents/{id}/analysis` | Extrai e analisa PDF; cria nova versão de sugestão |
 | GET | `/documents/{id}/analyses` | Lista análises versionadas e falhas |
 | POST | `/documents/{id}/index` | Extrai, divide e indexa PDF para busca semântica |
-| POST | `/documents/{id}/multi-agent-analysis` | Executa ou retoma o fluxo multiagente |
-| GET | `/documents/{id}/multi-agent-analysis` | Consulta o resultado mais recente do fluxo multiagente |
+| POST | `/documents/{id}/multi-agent-analysis` | Enfileira a execução/retomada multiagente; responde `202 Accepted` |
+| GET | `/documents/{id}/multi-agent-analysis` | Consulta status e resultado mais recente do fluxo multiagente |
 | POST | `/documents/{id}/workflow/transitions` | Avança uma transição válida do workflow |
 | POST | `/documents/{id}/review` | Aprovação/rejeição explícita |
 | GET | `/documents/{id}/reviews` | Histórico da decisão |
@@ -274,7 +278,9 @@ Os eventos `rag_indexed`, `rag_index_failed`, `rag_query` e `rag_query_failed` a
 
 ## Multiagentes com LangGraph (Fase 8)
 
-O workflow multiagente é opcional e vem desabilitado por padrão (`MULTI_AGENT_ENABLED=false`). Quando habilitado, o endpoint `POST /documents/{id}/multi-agent-analysis` executa quatro etapas sequenciais com saídas Pydantic estruturadas: `Classifier` sugere o tipo documental; `Extractor` identifica entidades e fatos explícitos; `Compliance` aponta lacunas documentais preliminares; e `Reviewer` gera um checklist para conferência humana. O `GET` no mesmo caminho consulta a execução mais recente.
+O workflow multiagente é opcional e vem desabilitado por padrão (`MULTI_AGENT_ENABLED=false`). Quando habilitado, `POST /documents/{id}/multi-agent-analysis` valida e enfileira a execução, respondendo `202 Accepted` com o estado inicial; o grafo roda em uma tarefa de background com uma sessão de banco independente. Consulte `GET` no mesmo caminho até `status` ser `succeeded` ou `failed`. O fluxo tem quatro etapas sequenciais com saídas Pydantic estruturadas: `Classifier` sugere o tipo documental; `Extractor` identifica entidades e fatos explícitos; `Compliance` aponta lacunas documentais preliminares; e `Reviewer` gera um checklist para conferência humana.
+
+Esse executor em background é local ao processo da API, não uma fila distribuída. Se a API parar durante a execução, o estado e as etapas concluídas permanecem no PostgreSQL; após o período de expiração (`MULTI_AGENT_RUN_STALE_SECONDS`), um novo `POST` pode retomar a execução sem repetir etapas persistidas. Reiniciar a API não cancela nem apaga um resultado concluído.
 
 Para habilitar, configure no `.env` um provedor LLM já funcional conforme a seção [IA Generativa](#ia-generativa), e acrescente:
 
@@ -284,7 +290,7 @@ MULTI_AGENT_MAX_OUTPUT_TOKENS=1200
 MULTI_AGENT_RUN_STALE_SECONDS=1200
 ```
 
-Por exemplo, com Ollama no host e a API no Docker, mantenha `LLM_PROVIDER=ollama`, o modelo instalado em `LLM_MODEL` e `LLM_BASE_URL=http://host.docker.internal:11434/v1`. Com OpenAI, use `LLM_PROVIDER=openai`, configure `LLM_MODEL` e `OPENAI_API_KEY`. O fluxo faz quatro chamadas sequenciais ao provedor; o consumo e o tempo dependem do PDF, modelo e limites configurados. Consulte o tutorial da Fase 8 para iniciar o serviço e exercitar os endpoints.
+Por exemplo, com Ollama no host e a API no Docker, mantenha `LLM_PROVIDER=ollama`, o modelo instalado em `LLM_MODEL` e `LLM_BASE_URL=http://host.docker.internal:11434/v1`. Com OpenAI, use `LLM_PROVIDER=openai`, configure `LLM_MODEL` e `OPENAI_API_KEY`. O fluxo faz quatro chamadas sequenciais ao provedor; o consumo e o tempo dependem do PDF, modelo e limites configurados. O `POST` não espera o modelo concluir, evitando manter o Swagger conectado durante a inferência. Consulte o tutorial da Fase 8 para iniciar o serviço, submeter a execução e acompanhar o estado pelo `GET`.
 
 Reconstrua a API do Compose para carregar a configuração e as dependências; a migração de domínio é aplicada pelo startup já existente. O LangGraph cria/atualiza suas próprias tabelas de checkpoint no startup quando a fase está habilitada:
 
@@ -298,6 +304,27 @@ Com Uvicorn no host, instale os pacotes de `requirements.txt`, aplique `python -
 Uma execução exige PDF enviado e documento ainda `pending_review` no estado `PROCESSING`, `ANALYZED` ou `PENDING_REVIEW`. Os resultados validados de cada etapa são persistidos em `multi_agent_runs`; se uma etapa posterior falhar, uma nova chamada retoma pelas etapas ainda incompletas, sem repetir chamadas concluídas. Checkpoints de orquestração ficam nas tabelas gerenciadas pelo LangGraph. O texto extraído é passado em contexto de execução, não armazenado no estado/checkpoint do grafo; resultados estruturados podem conter fatos do documento e ficam persistidos para consulta.
 
 O fluxo não altera `status`, `workflow_state` nem cria revisão. A etapa `Compliance` é uma triagem documental preliminar, não uma avaliação jurídica/regulatória; o `Reviewer` fornece itens de conferência, nunca aprova nem rejeita. A decisão permanece exclusivamente no endpoint de revisão humana. As execuções e etapas geram eventos de auditoria sem armazenar o texto do PDF ou prompts.
+
+## Observabilidade (Fase 9)
+
+O Compose adiciona Prometheus, Grafana e Jaeger. A API expõe `/metrics`; Prometheus coleta a cada 15 segundos e o dashboard **EnergIA - Observabilidade** é provisionado no Grafana. As interfaces estão limitadas a `127.0.0.1`: Grafana em `http://127.0.0.1:3000`, Prometheus em `http://127.0.0.1:9090` e Jaeger em `http://127.0.0.1:16686`. No Grafana, entre com `admin` e a senha definida em `GRAFANA_ADMIN_PASSWORD`.
+
+As métricas desta entrega são:
+
+| Métrica | O que mede |
+|---|---|
+| `documents_processed_total{workflow,outcome}` | Execuções de análise ou multiagentes persistidas como sucesso/falha; conta execuções, não documentos únicos |
+| `analysis_duration_seconds` | Duração da solicitação de análise single-agent, incluindo extração e validação |
+| `llm_requests_total{provider,operation,outcome}` | Chamadas ao provedor por operação (`analysis`, `tool_call`, `multi_agent`) e resultado da chamada |
+| `multi_agent_runs_total{outcome}` | Execuções multiagentes finalizadas com sucesso ou falha |
+
+OpenTelemetry está habilitado no Compose (`OTEL_ENABLED=true`) e envia traces por OTLP para Jaeger. Para análise, o trace inclui `document.analysis`, `pdf.extraction`, `pdf.ocr` quando aplicável, `llm.request` e `analysis.output_validation`. Para multiagentes, inclui `document.multi_agent_run` e spans por nó (`multi_agent.classifier`, `multi_agent.extractor`, `multi_agent.compliance`, `multi_agent.reviewer`), além de spans de extração, OCR, LLM e validação.
+
+Os atributos são limitados a nomes de operação, provedor, etapa e número da página OCR. Prompts, respostas, texto extraído, IDs/títulos de documentos e mensagens de exceção não são enviados como atributos ou eventos dos spans. Labels de métricas também não contêm valores fornecidos por usuários. A instrumentação é intencionalmente focada; não inclui traces de upload, banco de dados, embeddings ou retrieval.
+
+Para executar Uvicorn no host, use `OTEL_ENABLED=true` e `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317` no `.env`, mantendo o serviço Jaeger ativo no Compose. `OTEL_ENABLED=false` desativa exportação de traces; `/metrics` continua disponível. O scraping é local e não autenticado, portanto não exponha a porta da API ou do Prometheus à internet sem controles de rede/autenticação apropriados. Jaeger nesta configuração é para demonstração e não oferece retenção durável de traces.
+
+O passo a passo para iniciar os serviços, abrir o dashboard e verificar traces está no [tutorial da Fase 9](data/tutorials/09-tutorial-observabilidade.html).
 
 ## Testes
 
@@ -313,7 +340,7 @@ python -m pytest
 
 No Windows PowerShell, ative o ambiente com `.venv\Scripts\Activate.ps1`. As migrações são aplicadas automaticamente ao banco de teste antes da suíte; cada teste limpa os registros no banco dedicado e usa diretório temporário para uploads. Nunca configure `TEST_DATABASE_URL` para apontar ao banco de desenvolvimento.
 
-Os testes cobrem autenticação, rotação de refresh tokens, permissões por perfil, identidade do revisor, auditoria atômica, transições válidas/inválidas e concorrentes, análise versionada, hash de origem, OCR, respostas estruturadas inválidas, falhas do provedor, tool calling, allowlist, validação/autorização/auditoria das ferramentas, indexação e busca vetorial RAG com fontes por página, ausência de evidências suficientes, fluxo multiagente com respostas mockadas, persistência por etapa, retomada sem repetir chamadas e preservação do HITL, estados terminais, proteção contra sobrescrita, persistência ao reiniciar, upload/download, filtros, uploads inválidos e OpenAPI. `requirements.txt` fixa dependências diretas; `requirements-lock.txt` registra o ambiente completo.
+Os testes cobrem autenticação, rotação de refresh tokens, permissões por perfil, identidade do revisor, auditoria atômica, transições válidas/inválidas e concorrentes, análise versionada, hash de origem, OCR, respostas estruturadas inválidas, falhas do provedor, métricas do endpoint e proteção contra vazamento de dados em spans, tool calling, allowlist, validação/autorização/auditoria das ferramentas, indexação e busca vetorial RAG com fontes por página, ausência de evidências suficientes, fluxo multiagente com respostas mockadas, persistência por etapa, retomada sem repetir chamadas e preservação do HITL, estados terminais, proteção contra sobrescrita, persistência ao reiniciar, upload/download, filtros, uploads inválidos e OpenAPI. `requirements.txt` fixa dependências diretas; `requirements-lock.txt` registra o ambiente completo.
 
 ## Estrutura
 
@@ -327,6 +354,7 @@ energia-review-hub/
 │   ├── repositories/   # Persistência de documentos, análises, workflows e auditoria
 │   └── services/       # Workflow, extração, IA, LangGraph e revisão humana
 ├── migrations/        # Migrações Alembic
+├── observability/     # Configuração do Prometheus e provisionamento Grafana
 ├── docker/            # Inicialização do banco de teste
 ├── tests/
 ├── Dockerfile
@@ -351,4 +379,4 @@ energia-review-hub/
 - A assinatura `%PDF-` é uma verificação básica, não valida a estrutura inteira do PDF nem detecta malware. A leitura segura, antivírus e proteção de arquivos virão depois.
 - PostgreSQL e uploads persistidos em volumes locais; backups devem incluir **banco e volume de arquivos juntos**. Transações protegem decisão e histórico, mas banco e sistema de arquivos não compartilham uma transação distribuída: encerramento abrupto durante upload pode deixar um arquivo órfão.
 - As migrações são executadas automaticamente no startup do container da API. Para executar a aplicação fora do Compose, configure `DATABASE_URL`, aplique `alembic upgrade head` e então inicie o Uvicorn.
-- Sem OIDC corporativo, Prometheus, OpenTelemetry, CI/CD ou Azure Pipeline nesta entrega. Consulte o cronograma para a ordem de implementação.
+- OpenTelemetry, Prometheus, Grafana e Jaeger estão configurados para demonstração local. O endpoint `/metrics` não exige autenticação e os traces não têm retenção durável nesta configuração. Antes de implantação compartilhada, aplique controles de acesso, retenção, alertas e monitoramento da própria infraestrutura. CI/CD e Azure Pipeline permanecem fora desta entrega.

@@ -1,6 +1,17 @@
 from pathlib import Path
 from uuid import uuid4
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.responses import FileResponse
 from app.api.dependencies import (
     get_analysis_service,
@@ -9,6 +20,7 @@ from app.api.dependencies import (
     require_roles,
     get_rag_service,
     get_multi_agent_workflow_service,
+    run_multi_agent_workflow_background,
 )
 from app.domain.models import User
 from app.domain.schemas import (
@@ -160,13 +172,34 @@ def index_document(
 @router.post(
     "/{document_id}/multi-agent-analysis",
     response_model=MultiAgentWorkflowResponse,
+    status_code=202,
 )
 def run_multi_agent_analysis(
     document_id: int,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    response: Response,
     user: User = Depends(get_current_user),
     service: MultiAgentWorkflowService = Depends(get_multi_agent_workflow_service),
 ):
-    return service.run(document_id, user)
+    run = service.enqueue(document_id, user)
+    if run.status.value == "succeeded":
+        response.status_code = 200
+        return run
+
+    response.headers["Location"] = f"/documents/{document_id}/multi-agent-analysis"
+    response.headers["Retry-After"] = "2"
+    background_tasks.add_task(
+        run_multi_agent_workflow_background,
+        request.app.state.session_factory,
+        request.app.state.settings,
+        request.app.state.multi_agent_graph,
+        request.app.state.llm_provider,
+        document_id,
+        run.run_id,
+        user.id,
+    )
+    return run
 
 
 @router.get(

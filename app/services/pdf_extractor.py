@@ -5,6 +5,8 @@ import fitz
 from PIL import Image
 import pytesseract
 
+from app.services.observability import trace_span, traced
+
 
 @dataclass(frozen=True)
 class ExtractedPdfPage:
@@ -50,6 +52,7 @@ class PdfTextExtractor:
         self.ocr_languages = ocr_languages
         self.ocr_page_timeout_seconds = ocr_page_timeout_seconds
 
+    @traced("pdf.extraction")
     def extract(self, content: bytes) -> ExtractedPdfText:
         try:
             document = fitz.open(stream=content, filetype="pdf")
@@ -91,11 +94,13 @@ class PdfTextExtractor:
                     try:
                         pixmap = page.get_pixmap(dpi=200, alpha=False)
                         image = Image.open(BytesIO(pixmap.tobytes("png")))
-                        text = pytesseract.image_to_string(
-                            image,
-                            lang=self.ocr_languages,
-                            timeout=self.ocr_page_timeout_seconds,
-                        ).strip()
+                        with trace_span("pdf.ocr") as span:
+                            span.set_attribute("pdf.page_number", page_number)
+                            text = pytesseract.image_to_string(
+                                image,
+                                lang=self.ocr_languages,
+                                timeout=self.ocr_page_timeout_seconds,
+                            ).strip()
                     except pytesseract.TesseractNotFoundError as exc:
                         raise PdfExtractionError(
                             "ocr_unavailable",

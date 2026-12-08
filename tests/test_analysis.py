@@ -83,6 +83,11 @@ def test_analysis_is_structured_versioned_and_keeps_review_human(client):
     assert analysis["extraction_method"] == "pymupdf"
     assert analysis["result"]["supplier"] == "Fornecedor Alfa Ltda."
     assert "Valor total" in provider.document_text
+    metrics = client.get("/metrics")
+    assert metrics.status_code == 200
+    assert "documents_processed_total" in metrics.text
+    assert 'workflow="analysis"' in metrics.text
+    assert "analysis_duration_seconds_count" in metrics.text
 
     document = client.get(f"/documents/{document_id}").json()
     assert document["status"] == "pending_review"

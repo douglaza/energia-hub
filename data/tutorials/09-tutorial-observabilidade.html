@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Tutorial da Fase 9: métricas Prometheus, dashboard Grafana e traces OpenTelemetry no EnergIA Document Review Hub.">
+  <title>Fase 9 - Observabilidade | EnergIA Document Review Hub</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #19332f;
+      --muted: #526761;
+      --paper: #f5f8f5;
+      --card: #fff;
+      --green: #176b52;
+      --green-light: #e5f3ed;
+      --blue: #e9f1fb;
+      --orange: #fff2df;
+      --line: #d7e2dc;
+      --shadow: 0 12px 32px rgb(25 51 47 / 7%);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 16px/1.7 "Segoe UI", Arial, sans-serif;
+    }
+    a { color: var(--green); }
+    .hero {
+      padding: 4rem max(1.25rem, calc((100% - 1040px) / 2));
+      background: linear-gradient(135deg, #123f35, #176b52 65%, #36876a);
+      color: #fff;
+    }
+    .hero .eyebrow {
+      margin: 0 0 .7rem;
+      color: #c7eadb;
+      font-size: .85rem;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+    h1 { max-width: 800px; margin: 0; font-size: clamp(2.2rem, 6vw, 4rem); line-height: 1.08; }
+    .hero p { max-width: 740px; margin: 1.2rem 0 0; color: #e4f2eb; font-size: 1.15rem; }
+    .layout {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 760px);
+      gap: 2rem;
+      max-width: 1040px;
+      margin: 2rem auto 5rem;
+      padding: 0 1.25rem;
+    }
+    nav {
+      position: sticky;
+      top: 1rem;
+      align-self: start;
+      padding: 1rem;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--card);
+    }
+    nav strong { display: block; margin: 0 0 .5rem; }
+    nav a {
+      display: block;
+      padding: .3rem 0;
+      color: var(--muted);
+      font-size: .92rem;
+      text-decoration: none;
+    }
+    nav a:hover, nav a:focus { color: var(--green); text-decoration: underline; }
+    main { min-width: 0; }
+    section, .intro-card {
+      margin-bottom: 1.25rem;
+      padding: clamp(1.2rem, 3vw, 2rem);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: var(--card);
+      box-shadow: var(--shadow);
+    }
+    h2 { margin: 0 0 .85rem; font-size: 1.65rem; line-height: 1.25; }
+    h3 { margin: 1.5rem 0 .45rem; font-size: 1.15rem; }
+    p { margin: .65rem 0; }
+    .lead { color: var(--muted); font-size: 1.08rem; }
+    .note, .warning, .analogy { margin: 1rem 0; padding: 1rem 1.1rem; border-radius: 12px; }
+    .note { border-left: 4px solid var(--green); background: var(--green-light); }
+    .warning { border-left: 4px solid #d9902f; background: var(--orange); }
+    .analogy { border: 1px solid #c9d9ed; background: var(--blue); }
+    .diagram {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: .55rem;
+      margin: 1.4rem 0;
+    }
+    .box {
+      flex: 1;
+      min-width: 0;
+      padding: .9rem .65rem;
+      border: 1px solid #b9d6c9;
+      border-radius: 12px;
+      background: #f3faf6;
+      text-align: center;
+    }
+    .box b { display: block; color: var(--green); }
+    .box span { display: block; margin-top: .25rem; color: var(--muted); font-size: .85rem; }
+    .arrow { align-self: center; color: var(--green); font-size: 1.4rem; font-weight: 700; }
+    .steps { padding-left: 1.3rem; }
+    .steps li { padding-left: .35rem; margin: .6rem 0; }
+    code, pre { font-family: Consolas, "Courier New", monospace; }
+    code {
+      padding: .12rem .32rem;
+      border-radius: 5px;
+      background: #eef2ef;
+      font-size: .92em;
+      overflow-wrap: anywhere;
+    }
+    pre {
+      overflow-x: auto;
+      margin: 0;
+      padding: 2.8rem 1rem 1rem;
+      border-radius: 12px;
+      background: #18332f;
+      color: #eef8f1;
+      font-size: .9rem;
+      line-height: 1.55;
+    }
+    .code-example { position: relative; margin: 1rem 0; }
+    pre code {
+      display: block;
+      padding: 0;
+      border-radius: 0;
+      background: transparent;
+      color: inherit;
+      font-size: inherit;
+      overflow-wrap: normal;
+    }
+    .copy-button {
+      position: absolute;
+      top: .5rem;
+      right: .5rem;
+      border: 1px solid #b9d6c9;
+      border-radius: 7px;
+      padding: .35rem .65rem;
+      background: #e5f3ed;
+      color: #19332f;
+      font: 600 .85rem "Segoe UI", Arial, sans-serif;
+      cursor: pointer;
+    }
+    .copy-button:hover, .copy-button:focus-visible {
+      background: #fff;
+      outline: 2px solid #36876a;
+      outline-offset: 2px;
+    }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .94rem; }
+    th, td { padding: .7rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: var(--green); }
+    footer {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 0 1.25rem 2rem;
+      color: var(--muted);
+      font-size: .9rem;
+    }
+    @media (max-width: 760px) {
+      .layout { grid-template-columns: 1fr; }
+      nav { position: static; }
+      nav a { display: inline-block; margin-right: .8rem; }
+      .diagram { flex-direction: column; }
+      .arrow { transform: rotate(90deg); line-height: 1; }
+    }
+    @media print {
+      body { background: #fff; }
+      .hero { padding: 2rem; print-color-adjust: exact; }
+      .layout { display: block; margin: 1rem auto; }
+      nav { display: none; }
+      .copy-button { display: none; }
+      section, .intro-card { break-inside: avoid; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <p class="eyebrow">EnergIA Document Review Hub · Guia para iniciantes</p>
+    <h1>Fase 9 - Observabilidade</h1>
+    <p>Como acompanhar processamento documental com métricas Prometheus, um dashboard Grafana e traces OpenTelemetry visualizados no Jaeger.</p>
+  </header>
+
+  <div class="layout">
+    <nav aria-label="Índice do tutorial">
+      <strong>Neste tutorial</strong>
+      <a href="#conceitos">Métricas e traces</a>
+      <a href="#metricas">O que é medido</a>
+      <a href="#configurar">Iniciar serviços</a>
+      <a href="#demonstrar">Demonstrar</a>
+      <a href="#traces">Explorar traces</a>
+      <a href="#privacidade">Privacidade e limites</a>
+    </nav>
+
+    <main>
+      <div class="intro-card">
+        <p class="lead"><strong>Em uma frase:</strong> Prometheus conta e mede operações, Grafana apresenta as métricas em gráficos, e OpenTelemetry mostra a sequência de etapas de uma operação no Jaeger.</p>
+        <p>Esta é uma versão mínima para demonstração: instrumenta a análise single-agent e o fluxo multiagente. Ela não pretende substituir uma plataforma de monitoramento pronta para produção.</p>
+      </div>
+
+      <section id="conceitos">
+        <h2>1. Métricas e traces: qual a diferença?</h2>
+        <div class="analogy">
+          <strong>Uma comparação cotidiana</strong>
+          <p>Uma métrica é como o painel de um carro: informa velocidade e combustível ao longo do tempo. Um trace é como rever o trajeto de uma viagem: mostra cada etapa e quanto tempo ela levou.</p>
+        </div>
+        <p><strong>Prometheus</strong> consulta periodicamente o endpoint de métricas da API. <strong>Grafana</strong> usa esses dados para compor gráficos. <strong>OpenTelemetry</strong> cria spans — intervalos nomeados de uma operação — e os envia por OTLP para o <strong>Jaeger</strong>, onde é possível inspecionar a árvore de trabalho.</p>
+        <div class="diagram" role="img" aria-label="API expõe métricas ao Prometheus, que alimenta o Grafana; API envia traces OpenTelemetry ao Jaeger">
+          <div class="box"><b>FastAPI</b><span>/metrics e spans de IA</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>Prometheus</b><span>Coleta métricas</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="box"><b>Grafana</b><span>Dashboard</span></div>
+        </div>
+        <p>Em paralelo, spans OpenTelemetry da API seguem por OTLP para o Jaeger. Métricas respondem “quantas vezes?” e “quanto demorou?”; traces ajudam a investigar “quais etapas foram executadas?”.</p>
+      </section>
+
+      <section id="metricas">
+        <h2>2. Quais sinais o projeto coleta?</h2>
+        <table>
+          <thead><tr><th>Métrica</th><th>Leitura</th><th>Labels controlados</th></tr></thead>
+          <tbody>
+            <tr><td><code>documents_processed_total</code></td><td>Contagem de execuções de análise ou multiagentes persistidas como sucesso/falha. Conta execuções, não documentos únicos.</td><td><code>workflow</code>, <code>outcome</code></td></tr>
+            <tr><td><code>analysis_duration_seconds</code></td><td>Duração de uma solicitação de análise single-agent, incluindo falhas e validações.</td><td>Nenhum</td></tr>
+            <tr><td><code>llm_requests_total</code></td><td>Chamadas ao provedor LLM por operação e resultado.</td><td><code>provider</code>, <code>operation</code>, <code>outcome</code></td></tr>
+            <tr><td><code>multi_agent_runs_total</code></td><td>Execuções multiagentes finalizadas com sucesso ou falha.</td><td><code>outcome</code></td></tr>
+          </tbody>
+        </table>
+        <p>O dashboard provisionado, <strong>EnergIA - Observabilidade</strong>, apresenta processamento, percentil 95 da duração da análise, taxa de chamadas LLM e execuções multiagentes. Em uma instalação nova, gráficos podem ficar vazios até a primeira coleta e a primeira operação observada.</p>
+        <div class="note"><strong>Cardinalidade controlada:</strong> IDs, títulos, perguntas, nomes de arquivos, prompts e respostas não são usados como labels. Assim, cada operação não cria uma nova série métrica com valores imprevisíveis.</div>
+      </section>
+
+      <section id="configurar">
+        <h2>3. Iniciar Prometheus, Grafana e Jaeger</h2>
+        <p>Na raiz do projeto, copie o exemplo de ambiente e altere as credenciais locais. Defina uma senha própria em <code>GRAFANA_ADMIN_PASSWORD</code>, além de substituir os placeholders do banco e do JWT:</p>
+        <pre><code>cp .env.example .env
+# Edite .env: configure senhas locais e JWT_SECRET_KEY.
+docker compose up --build -d
+docker compose ps</code></pre>
+        <p>O Compose inicia a API, PostgreSQL, Prometheus, Grafana e Jaeger. A configuração recomendada deixa <code>OTEL_ENABLED=true</code>; a API envia traces para <code>http://jaeger:4317</code> na rede interna do Compose. Prometheus consulta <code>api:8000/metrics</code> a cada 15 segundos.</p>
+        <table>
+          <thead><tr><th>Interface</th><th>Endereço local</th><th>Acesso</th></tr></thead>
+          <tbody>
+            <tr><td>Swagger</td><td><code>http://127.0.0.1:8000/docs</code></td><td>API; autenticação para rotas de documentos</td></tr>
+            <tr><td>Métricas</td><td><code>http://127.0.0.1:8000/metrics</code></td><td>Endpoint público local, sem login</td></tr>
+            <tr><td>Grafana</td><td><code>http://127.0.0.1:3000</code></td><td>Usuário <code>admin</code> e senha do <code>.env</code></td></tr>
+            <tr><td>Prometheus</td><td><code>http://127.0.0.1:9090</code></td><td>Interface de consultas PromQL</td></tr>
+            <tr><td>Jaeger</td><td><code>http://127.0.0.1:16686</code></td><td>Busca e visualização de traces</td></tr>
+          </tbody>
+        </table>
+        <p>As portas publicadas pelo Compose estão limitadas a loopback. Para desligar os serviços sem apagar as métricas, use <code>docker compose down</code>; evite <code>docker compose down -v</code> se quiser preservar os volumes locais.</p>
+      </section>
+
+      <section id="demonstrar">
+        <h2>4. Gerar dados para a demonstração</h2>
+        <ol class="steps">
+          <li>Crie um usuário Admin, se ainda não existir, com <code>docker compose exec api python -m app.cli create-user --username admin --role admin</code>.</li>
+          <li>Autentique-se em Swagger, envie um PDF e avance o documento para <code>PROCESSING</code> pela rota de transição do workflow.</li>
+          <li>Execute <code>POST /documents/{id}/analysis</code> para registrar uma análise single-agent.</li>
+          <li>Se também quiser demonstrar multiagentes, configure OpenAI ou Ollama, defina <code>MULTI_AGENT_ENABLED=true</code> no <code>.env</code> e reconstrua a API. Consulte o <a href="08-tutorial-multiagentes-langgraph.html">tutorial da Fase 8</a>.</li>
+          <li>Abra o dashboard Grafana e Jaeger para visualizar os resultados.</li>
+        </ol>
+        <p>Para conferir o endpoint diretamente, depois de gerar pelo menos uma operação:</p>
+        <pre><code>curl http://127.0.0.1:8000/metrics | grep -E \
+  'documents_processed_total|analysis_duration_seconds|llm_requests_total|multi_agent_runs_total'</code></pre>
+        <p>No Windows PowerShell, abra a URL `/metrics` no navegador ou substitua <code>grep</code> por <code>Select-String</code>. Os contadores só crescem enquanto o processo da API está ativo; Prometheus registra as amostras coletadas no volume local.</p>
+      </section>
+
+      <section id="traces">
+        <h2>5. Explorar um trace no Jaeger</h2>
+        <p>Em <a href="http://127.0.0.1:16686">http://127.0.0.1:16686</a>, selecione o serviço <code>energia-review-hub</code> e procure traces recentes. Abra um trace para ver os spans filhos e suas durações.</p>
+        <h3>Análise de documento</h3>
+        <p>O caminho inclui <code>document.analysis</code>, <code>pdf.extraction</code>, possivelmente <code>pdf.ocr</code>, <code>llm.request</code> e <code>analysis.output_validation</code>. O span de OCR aparece apenas quando a página precisa de reconhecimento de texto.</p>
+        <h3>Workflow multiagente</h3>
+        <p>O trace inclui <code>document.multi_agent_run</code> e os nós <code>multi_agent.classifier</code>, <code>multi_agent.extractor</code>, <code>multi_agent.compliance</code> e <code>multi_agent.reviewer</code>. Chamadas ao modelo e validações estruturadas aparecem como spans filhos correspondentes.</p>
+        <p>Spans com erro marcam o tipo da exceção, não sua mensagem. Use o código de falha sanitizado da API ou os logs operacionais para investigar sem copiar conteúdo documental para telemetria.</p>
+      </section>
+
+      <section id="privacidade">
+        <h2>6. Privacidade, segurança e limites</h2>
+        <ul class="steps">
+          <li><strong>Sem conteúdo documental:</strong> instrumentação não adiciona texto extraído, prompt, resposta do LLM, pergunta, título, ID de documento, token ou credencial a métricas ou spans.</li>
+          <li><strong>Labels limitados:</strong> métricas usam somente workflow, resultado, provedor e operação com valores definidos pelo código.</li>
+          <li><strong>Métrica pública local:</strong> `/metrics` não exige autenticação para facilitar o scraping. Mantenha API e Prometheus em rede confiável; antes de compartilhar o serviço, adicione autenticação ou restrição de rede.</li>
+          <li><strong>Jaeger de demonstração:</strong> traces ficam em memória na configuração local; não há garantia de retenção durável após reiniciar o serviço.</li>
+          <li><strong>Escopo intencionalmente pequeno:</strong> upload, consultas SQL, RAG/embeddings, retrieval, decisões humanas, logs de infraestrutura e alertas não estão instrumentados nesta fase.</li>
+          <li><strong>Produção exige mais controles:</strong> retenção e acesso, TLS, alertas, disponibilidade do coletor, backup e monitoramento do próprio stack devem ser planejados separadamente.</li>
+        </ul>
+        <p>Para desabilitar exportação de traces, configure <code>OTEL_ENABLED=false</code>. O endpoint Prometheus permanece ativo. Ao executar Uvicorn diretamente no host, use <code>OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317</code> e mantenha Jaeger ativo no Compose.</p>
+        <p>Consulte também o <a href="../../README.md#observabilidade-fase-9">README</a>, o <a href="../../CONTEXT.md">contexto arquitetural</a> e o <a href="../../CRONOGRAMA.md">roadmap</a>.</p>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <p>Tutorial da Fase 9 do EnergIA Document Review Hub. Métricas e traces apoiam a investigação técnica; não alteram documentos nem substituem a revisão humana.</p>
+  </footer>
+  <script>
+    async function copyText(text) {
+      if (navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return;
+        } catch {}
+      }
+
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.setAttribute("readonly", "");
+      textarea.setAttribute("aria-hidden", "true");
+      textarea.tabIndex = -1;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.append(textarea);
+      textarea.select();
+      const copied = document.execCommand("copy");
+      textarea.remove();
+      if (!copied) throw new Error("Clipboard copy failed.");
+    }
+
+    document.querySelectorAll("pre").forEach((pre) => {
+      const code = pre.querySelector("code");
+      if (!code) return;
+
+      const wrapper = document.createElement("div");
+      wrapper.className = "code-example";
+      pre.before(wrapper);
+      wrapper.append(pre);
+
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "copy-button";
+      button.textContent = "Copiar";
+      button.setAttribute("aria-label", "Copiar bloco de código");
+      button.setAttribute("aria-live", "polite");
+      button.addEventListener("click", async () => {
+        try {
+          await copyText(code.textContent);
+          button.textContent = "Copiado!";
+          button.setAttribute("aria-label", "Código copiado para a área de transferência");
+        } catch {
+          button.textContent = "Use Ctrl+C";
+          button.setAttribute("aria-label", "Falha ao copiar. Selecione o código e use Ctrl+C.");
+        }
+        window.setTimeout(() => {
+          button.textContent = "Copiar";
+          button.setAttribute("aria-label", "Copiar bloco de código");
+        }, 2000);
+      });
+      wrapper.append(button);
+    });
+  </script>
+</body>
+</html>

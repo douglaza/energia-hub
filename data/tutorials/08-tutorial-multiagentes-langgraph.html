@@ -288,9 +288,10 @@ python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000</code></pre>
           <li>Abra <a href="http://127.0.0.1:8000/docs">http://127.0.0.1:8000/docs</a> e autentique-se com uma conta provisionada.</li>
           <li>Envie um PDF em <code>POST /documents/upload</code> e anote o ID. O documento nasce <code>pending_review</code> e no workflow <code>NEW</code>.</li>
           <li>Avance para <code>PROCESSING</code> com <code>POST /documents/{id}/workflow/transitions</code> e corpo <code>{"target_state":"PROCESSING"}</code>.</li>
-          <li>Execute <code>POST /documents/{id}/multi-agent-analysis</code>. A chamada aguarda as quatro etapas em sequência e retorna a execução e os resultados já disponíveis.</li>
-          <li>Consulte <code>GET /documents/{id}/multi-agent-analysis</code> para ver status, etapa atual, etapas concluídas, resultados e eventual código de falha.</li>
+          <li>Execute <code>POST /documents/{id}/multi-agent-analysis</code>. A API responde <code>202 Accepted</code> com o estado inicial; a inferência continua em uma tarefa de background, sem manter a chamada do Swagger aberta.</li>
+          <li>Consulte repetidamente <code>GET /documents/{id}/multi-agent-analysis</code> para acompanhar <code>queued</code>/<code>running</code> e obter etapas concluídas, resultados e eventual código de falha. Pare quando o status for <code>succeeded</code> ou <code>failed</code>.</li>
         </ol>
+        <div class="note">O executor é local ao processo da API, não uma fila distribuída. Os resultados de cada etapa ficam persistidos no PostgreSQL. Se a API for interrompida, aguarde o limite <code>MULTI_AGENT_RUN_STALE_SECONDS</code> e envie o <code>POST</code> novamente para retomar sem repetir etapas concluídas.</div>
         <p>Exemplo ilustrativo de resposta concluída:</p>
         <pre><code>{
   "run_id": "a5a7a9cf-5013-4f4a-ae23-03b69bf53cef",

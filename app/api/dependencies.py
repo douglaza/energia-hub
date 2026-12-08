@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
@@ -19,6 +21,7 @@ from app.services.multi_agent_service import MultiAgentWorkflowService
 from app.services.tool_calling_service import ToolCallingService
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/login")
+logger = logging.getLogger(__name__)
 
 
 def get_session(request: Request):
@@ -81,6 +84,15 @@ def get_multi_agent_workflow_service(
 ):
     settings = request.app.state.settings
     provider = request.app.state.llm_provider
+    return _build_multi_agent_workflow_service(
+        session,
+        settings,
+        request.app.state.multi_agent_graph,
+        provider,
+    )
+
+
+def _build_multi_agent_workflow_service(session, settings, graph, provider):
     return MultiAgentWorkflowService(
         MultiAgentRunRepository(session, AuditLogRepository(session)),
         settings.upload_dir,
@@ -90,11 +102,34 @@ def get_multi_agent_workflow_service(
             settings.ocr_languages,
             settings.ocr_page_timeout_seconds,
         ),
-        request.app.state.multi_agent_graph,
+        graph,
         provider.name if provider is not None else "disabled",
         provider.model if provider is not None else "",
         settings.multi_agent_run_stale_seconds,
     )
+
+
+def run_multi_agent_workflow_background(
+    session_factory,
+    settings,
+    graph,
+    provider,
+    document_id: int,
+    run_id: str,
+    actor_id: int,
+) -> None:
+    with session_factory() as session:
+        actor = session.get(User, actor_id)
+        if actor is None:
+            logger.error("Multi-agent background run has no active user.")
+            return
+        service = _build_multi_agent_workflow_service(
+            session,
+            settings,
+            graph,
+            provider,
+        )
+        service.run_in_background(document_id, run_id, actor)
 
 
 def get_auth_service(request: Request, session: Session = Depends(get_session)):

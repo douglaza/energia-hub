@@ -16,6 +16,7 @@ from app.domain.schemas import (
 from app.repositories.multi_agent_repository import MultiAgentRunRepository
 from app.services.llm_provider import LLMProvider
 from app.services.multi_agent_provider import MultiAgentProvider
+from app.services.observability import traced
 
 
 class MultiAgentState(TypedDict, total=False):
@@ -95,7 +96,7 @@ def build_multi_agent_graph(
             )
             return {"completed_steps": list(results)}
 
-        return node
+        return traced(f"multi_agent.{step.value}")(node)
 
     classifier = run_step(
         MultiAgentStep.classifier,

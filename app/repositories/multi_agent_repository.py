@@ -183,16 +183,16 @@ class MultiAgentRunRepository:
         self.session.refresh(run)
         return run
 
-    def fail(self, run_id: str, actor: User, error_code: str) -> None:
+    def fail(self, run_id: str, actor: User, error_code: str) -> bool:
         run = self.session.scalar(
             select(MultiAgentRun)
             .where(MultiAgentRun.id == run_id)
             .with_for_update()
             .execution_options(populate_existing=True)
         )
-        if run is None or run.status != "running":
+        if run is None or run.status not in {"queued", "running"}:
             self.session.rollback()
-            return
+            return False
         run.status = "failed"
         run.error_code = error_code
         self.audit_repository.add(
@@ -207,3 +207,4 @@ class MultiAgentRunRepository:
             },
         )
         self.session.commit()
+        return True

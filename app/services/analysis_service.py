@@ -16,6 +16,12 @@ from app.services.llm_provider import (
     StructuredOutputProvider,
 )
 from app.services.pdf_extractor import ExtractedPdfText, PdfExtractionError, PdfTextExtractor
+from app.services.observability import (
+    DOCUMENTS_PROCESSED,
+    observe_analysis_duration,
+    trace_span,
+    traced,
+)
 
 
 _BRL_AMOUNT_PATTERN = re.compile(
@@ -49,6 +55,8 @@ class AnalysisService:
         self.extractor = extractor
         self.provider = provider
 
+    @observe_analysis_duration
+    @traced("document.analysis")
     def analyze(self, document_id: int, actor: User):
         document = self.document_repository.get(document_id)
         if document is None:
@@ -148,7 +156,8 @@ class AnalysisService:
             ) from exc
 
         try:
-            result = AnalysisResult.model_validate_json(response_text)
+            with trace_span("analysis.output_validation"):
+                result = AnalysisResult.model_validate_json(response_text)
         except ValidationError as exc:
             message = "A resposta do modelo não corresponde ao formato de análise esperado."
             self._record_failure(
@@ -177,10 +186,18 @@ class AnalysisService:
             else None,
         )
         if completed_analysis is None:
+            DOCUMENTS_PROCESSED.labels(
+                workflow="analysis",
+                outcome="failed",
+            ).inc()
             raise HTTPException(
                 status_code=409,
                 detail="O documento mudou de estado durante a análise; o resultado não foi aplicado.",
             )
+        DOCUMENTS_PROCESSED.labels(
+            workflow="analysis",
+            outcome="succeeded",
+        ).inc()
         return completed_analysis
 
     def list_analyses(self, document_id: int):
@@ -206,3 +223,7 @@ class AnalysisService:
             ocr_pages,
         ):
             raise RuntimeError("Não foi possível persistir o erro da análise.")
+        DOCUMENTS_PROCESSED.labels(
+            workflow="analysis",
+            outcome="failed",
+        ).inc()

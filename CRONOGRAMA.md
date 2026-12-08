@@ -133,26 +133,33 @@ class AnalysisResult(BaseModel):
 
 **Entregue:**
 
-- `POST /documents/{id}/multi-agent-analysis` executa ou retoma quatro etapas sequenciais LangGraph; o `GET` no mesmo caminho consulta a execução mais recente.
+- `POST /documents/{id}/multi-agent-analysis` enfileira e responde `202 Accepted`; a tarefa de background executa ou retoma quatro etapas sequenciais LangGraph com sessão própria. O `GET` no mesmo caminho acompanha status e resultado terminal.
 - `Classifier`, `Extractor`, `Compliance` e `Reviewer` usam contratos Pydantic/JSON estruturados. A triagem de Compliance é documental e preliminar; o checklist do Reviewer serve à conferência humana.
 - `MULTI_AGENT_ENABLED=false` por padrão. Quando habilitado, o startup configura LangGraph com `PostgresSaver`; o provedor OpenAI-compatible existente é reutilizado para as quatro chamadas.
 - Alembic cria `multi_agent_runs` para estado de domínio, resultados por etapa, hash da origem, etapa atual e falhas. Os checkpoints do LangGraph ficam em tabelas próprias gerenciadas pelo `PostgresSaver`.
 - A retomada reutiliza resultados persistidos e não repete etapas concluídas. Texto extraído é passado em contexto de runtime, não persistido no estado/checkpoint.
+- A execução é local ao processo da API, sem broker/fila distribuída. Se interrompida por reinício, persiste no PostgreSQL e pode ser retomada após expirar o bloqueio.
 - Execuções e etapas são auditadas sem gravar texto do PDF ou prompts. Nenhuma etapa muda status/workflow ou registra aprovação/rejeição.
 
 **Demonstra:** agentes e orquestração de fluxos complexos.
 
 **Aceite atendido:** etapas e falhas são consultáveis/auditáveis; os testes de integração verificam saídas estruturadas, idempotência, retomada sem repetir chamadas concluídas e preservação do workflow/revisão humana. O checklist final exige conferência humana; aprovação/rejeição continuam exclusivas da revisão explícita.
 
-## Fase 9 — Observabilidade: 4–5 dias (estimativa anterior conjunta com entrega)
+## Fase 9 — Observabilidade (MVP) [concluída]
 
-**Objetivo:** medir e rastrear o fluxo sem expor conteúdo documental sensível.
+**Objetivo:** tornar visíveis métricas de processamento e traces dos fluxos de IA sem expor conteúdo documental sensível.
 
-**Implementar:** OpenTelemetry para traces de upload, OCR, embeddings, retrieval, LLM e PostgreSQL; Prometheus para métricas como `documents_processed_total`, `analysis_duration_seconds`, `llm_requests_total` e `hitl_review_duration`; dashboards Grafana.
+**Escopo entregue para a demonstração:**
 
-**Demonstra:** observabilidade moderna, telemetria distribuída e monitoramento.
+- Prometheus coleta `/metrics`, exposto pela API, com `documents_processed_total{workflow,outcome}`, `analysis_duration_seconds`, `llm_requests_total{provider,operation,outcome}` e `multi_agent_runs_total{outcome}`.
+- OpenTelemetry exporta traces OTLP para Jaeger nos fluxos de análise e multiagentes; spans cobrem extração, OCR quando aplicável, chamadas LLM, validação de saída e os quatro nós do LangGraph.
+- Docker Compose inicia Prometheus, Grafana e Jaeger com portas publicadas somente em loopback; datasource e dashboard Grafana são provisionados.
+- Labels de métricas têm valores operacionais limitados; traces não incluem conteúdo do PDF, prompts, respostas, identificadores/títulos documentais ou mensagens completas de exceção.
+- Instrumentação não cobre upload, consultas PostgreSQL, embeddings, retrieval, revisão humana nem observabilidade de infraestrutura; não é uma configuração pronta para produção.
 
-**Aceite:** traces ponta a ponta e dashboards com métricas; falhas são observáveis; logs, traces e labels não vazam conteúdo sensível nem criam cardinalidade desnecessária.
+**Demonstra:** métricas Prometheus, dashboard Grafana, tracing distribuído OpenTelemetry/OTLP e visualização de execução multiagente no Jaeger.
+
+**Aceite atendido no escopo MVP:** painel apresenta as quatro métricas; traces permitem acompanhar os caminhos de análise e multiagentes e visualizar erros sem exportar entrada/resposta documental. `/metrics` permanece limitado à configuração local, sem autenticação; antes de uso compartilhado, precisa de controles de acesso, retenção e alertas.
 
 ## Fase 10 — DevOps e CI/CD
 
@@ -166,7 +173,7 @@ class AnalysisResult(BaseModel):
 
 **Demonstra:** Azure DevOps, CI/CD e qualidade de entrega.
 
-**Estimativa:** o intervalo anterior de 4–5 dias cobria observabilidade e entrega em conjunto; não há estimativa independente para esta fase.
+**Estimativa:** a estimativa anterior de 4–5 dias era conjunta para observabilidade e entrega. A Fase 9 foi reduzida a um MVP demonstrável; não há estimativa independente revisada para esta fase.
 
 **Aceite:** pipeline executado com verificações verdes; deploy depende de aprovação e configuração segura; revisão de segurança antes de declarar produção.
 
@@ -180,7 +187,7 @@ class AnalysisResult(BaseModel):
 6. ✅ Fase 6 — Tool Calling
 7. ✅ Fase 7 — RAG com pgvector
 8. ✅ Fase 8 — Multiagentes (LangGraph)
-9. Fase 9 — Observabilidade
+9. ✅ Fase 9 — Observabilidade (MVP)
 10. Fase 10 — Azure DevOps + CI/CD
 
 ## Dependências e decisões pendentes

@@ -17,6 +17,7 @@ from app.services.rag_provider import (
     build_rag_answer_provider,
 )
 from app.services.multi_agent_graph import build_multi_agent_graph
+from app.services.observability import configure_tracing, metrics_asgi_app
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -32,10 +33,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         provider = None
         embedding_provider: AgnoEmbeddingProvider | None = None
         checkpoint_pool: ConnectionPool | None = None
+        tracing_provider = None
         app.state.settings = config
         app.state.session_factory = session_factory
         app.state.multi_agent_graph = None
+        app.state.tracing_provider = None
         try:
+            if config.otel_enabled:
+                tracing_provider = configure_tracing(
+                    config.otel_exporter_otlp_endpoint,
+                    config.otel_service_name,
+                )
+                app.state.tracing_provider = tracing_provider
             provider = build_llm_provider(config)
             if config.rag_enabled:
                 embedding_provider = build_embedding_provider(config)
@@ -76,6 +85,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 checkpoint_pool.close()
             if provider is not None:
                 provider.close()
+            if tracing_provider is not None:
+                tracing_provider.shutdown()
             engine.dispose()
 
     app = FastAPI(
@@ -86,6 +97,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ),
         lifespan=lifespan,
     )
+    app.mount("/metrics", metrics_asgi_app(), name="metrics")
     app.include_router(router)
     app.include_router(assistant_router)
     app.include_router(auth_router)

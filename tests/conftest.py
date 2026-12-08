@@ -46,10 +46,15 @@ def clean_test_database(test_database_url):
 @pytest.fixture
 def settings(tmp_path, test_database_url):
     return Settings(
+        _env_file=None,
         database_url=test_database_url,
         upload_dir=tmp_path / "uploads",
         max_upload_bytes=1024,
         jwt_secret_key="test-signing-key-that-is-at-least-32-chars",
+        llm_provider="disabled",
+        rag_enabled=False,
+        multi_agent_enabled=False,
+        otel_enabled=False,
     )
 
 

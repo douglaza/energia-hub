@@ -1,4 +1,5 @@
 import hashlib
+import logging
 from pathlib import Path
 
 import psycopg
@@ -21,6 +22,11 @@ from app.domain.schemas import (
 from app.repositories.multi_agent_repository import MultiAgentRunRepository
 from app.services.llm_provider import ProviderRequestError, ProviderResponseError
 from app.services.multi_agent_provider import MultiAgentOutputError
+from app.services.observability import (
+    DOCUMENTS_PROCESSED,
+    MULTI_AGENT_RUNS,
+    traced,
+)
 from app.services.pdf_extractor import PdfExtractionError, PdfTextExtractor
 
 _ALLOWED_WORKFLOW_STATES = {"PROCESSING", "ANALYZED", "PENDING_REVIEW"}
@@ -30,6 +36,7 @@ _RESULT_KEYS = (
     ("compliance", MultiAgentStep.compliance),
     ("reviewer_checklist", MultiAgentStep.reviewer),
 )
+logger = logging.getLogger(__name__)
 
 
 class MultiAgentWorkflowService:
@@ -51,7 +58,58 @@ class MultiAgentWorkflowService:
         self.model_name = model_name
         self.stale_after_seconds = stale_after_seconds
 
-    def run(self, document_id: int, actor: User) -> MultiAgentWorkflowResponse:
+    def enqueue(
+        self,
+        document_id: int,
+        actor: User,
+    ) -> MultiAgentWorkflowResponse:
+        if self.graph is None:
+            raise HTTPException(
+                status_code=503,
+                detail="O workflow multiagente está desabilitado.",
+            )
+
+        document = self.repository.session.get(Document, document_id)
+        if document is None:
+            raise HTTPException(status_code=404, detail="Documento não encontrado.")
+        if document.storage_name is None:
+            raise HTTPException(
+                status_code=409,
+                detail="O workflow multiagente exige um PDF enviado.",
+            )
+        if (
+            document.status != "pending_review"
+            or document.workflow_state not in _ALLOWED_WORKFLOW_STATES
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="O workflow multiagente exige documento pendente em processamento ou revisão.",
+            )
+
+        source_path = self.upload_dir / document.storage_name
+        try:
+            pdf_content = source_path.read_bytes()
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Arquivo PDF não encontrado.") from exc
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail="Não foi possível ler o arquivo PDF.") from exc
+
+        run = self.repository.get_or_create(
+            document,
+            hashlib.sha256(pdf_content).hexdigest(),
+            self.provider_name,
+            self.model_name,
+            actor,
+        )
+        return self._response(run)
+
+    @traced("document.multi_agent_run")
+    def run(
+        self,
+        document_id: int,
+        actor: User,
+        expected_run_id: str | None = None,
+    ) -> MultiAgentWorkflowResponse:
         if self.graph is None:
             raise HTTPException(
                 status_code=503,
@@ -84,6 +142,17 @@ class MultiAgentWorkflowService:
             raise HTTPException(status_code=500, detail="Não foi possível ler o arquivo PDF.") from exc
 
         source_sha256 = hashlib.sha256(pdf_content).hexdigest()
+        if expected_run_id is not None:
+            expected_run = self.repository.get_by_id(expected_run_id)
+            if (
+                expected_run is None
+                or expected_run.document_id != document.id
+                or expected_run.source_sha256 != source_sha256
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="O documento mudou antes do início da execução multiagente.",
+                )
         try:
             extraction = self.extractor.extract(pdf_content)
         except PdfExtractionError as exc:
@@ -130,32 +199,37 @@ class MultiAgentWorkflowService:
                 },
             )
             completed = self.repository.complete(run.id, actor)
+            DOCUMENTS_PROCESSED.labels(
+                workflow="multi_agent",
+                outcome="succeeded",
+            ).inc()
+            MULTI_AGENT_RUNS.labels(outcome="succeeded").inc()
         except ProviderRequestError as exc:
-            self.repository.fail(run.id, actor, "provider_request_failed")
+            self._record_failure(run.id, actor, "provider_request_failed")
             raise HTTPException(
                 status_code=502,
                 detail="Um agente não conseguiu acessar o provedor de IA.",
             ) from exc
         except ProviderResponseError as exc:
-            self.repository.fail(run.id, actor, "provider_empty_response")
+            self._record_failure(run.id, actor, "provider_empty_response")
             raise HTTPException(
                 status_code=502,
                 detail="Um agente recebeu uma resposta vazia do provedor de IA.",
             ) from exc
         except MultiAgentOutputError as exc:
-            self.repository.fail(run.id, actor, "invalid_structured_output")
+            self._record_failure(run.id, actor, "invalid_structured_output")
             raise HTTPException(
                 status_code=502,
                 detail="Um agente retornou dados fora do contrato estruturado.",
             ) from exc
         except GraphRecursionError as exc:
-            self.repository.fail(run.id, actor, "graph_recursion_limit")
+            self._record_failure(run.id, actor, "graph_recursion_limit")
             raise HTTPException(
                 status_code=500,
                 detail="O grafo multiagente excedeu o limite de execução.",
             ) from exc
         except ValidationError as exc:
-            self.repository.fail(run.id, actor, "invalid_workflow_result")
+            self._record_failure(run.id, actor, "invalid_workflow_result")
             raise HTTPException(
                 status_code=502,
                 detail="Os resultados multiagente não correspondem ao contrato esperado.",
@@ -168,6 +242,41 @@ class MultiAgentWorkflowService:
             ) from exc
 
         return self._response(completed)
+
+    def _record_failure(self, run_id: str, actor: User, error_code: str) -> None:
+        if self.repository.fail(run_id, actor, error_code):
+            DOCUMENTS_PROCESSED.labels(
+                workflow="multi_agent",
+                outcome="failed",
+            ).inc()
+            MULTI_AGENT_RUNS.labels(outcome="failed").inc()
+
+    def run_in_background(
+        self,
+        document_id: int,
+        run_id: str,
+        actor: User,
+    ) -> None:
+        try:
+            self.run(document_id, actor, expected_run_id=run_id)
+        except HTTPException as exc:
+            self.repository.session.rollback()
+            run = self.repository.get_by_id(run_id)
+            if exc.status_code == 409 and run is not None and run.status == "running":
+                logger.info("Multi-agent run was not started because it is already active.")
+                return
+            self._record_failure(run_id, actor, "background_precondition_failed")
+            logger.warning(
+                "Multi-agent background run stopped with HTTP status %s.",
+                exc.status_code,
+            )
+        except Exception as exc:
+            self.repository.session.rollback()
+            self._record_failure(run_id, actor, "internal_workflow_error")
+            logger.error(
+                "Multi-agent background run failed with %s.",
+                type(exc).__name__,
+            )
 
     def get_latest(
         self,

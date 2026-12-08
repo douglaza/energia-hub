@@ -10,6 +10,7 @@ from app.services.llm_provider import (
     ProviderRequestError,
     ProviderResponseError,
 )
+from app.services.observability import observe_llm_request, trace_span
 
 logger = logging.getLogger(__name__)
 OutputModel = TypeVar("OutputModel", bound=BaseModel)
@@ -42,16 +43,17 @@ class MultiAgentProvider:
             "schema": output_model.model_json_schema(),
         }
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                temperature=0,
-                max_tokens=self.max_output_tokens,
-                response_format={"type": "json_schema", "json_schema": json_schema},
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-            )
+            with observe_llm_request(self.name, "multi_agent"):
+                response = self.client.chat.completions.create(
+                    model=self.model,
+                    temperature=0,
+                    max_tokens=self.max_output_tokens,
+                    response_format={"type": "json_schema", "json_schema": json_schema},
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                )
         except APIError as exc:
             raise ProviderRequestError from exc
 
@@ -61,11 +63,13 @@ class MultiAgentProvider:
         if not isinstance(content, str) or not content.strip():
             raise ProviderResponseError
         try:
-            return output_model.model_validate_json(content)
+            with trace_span("llm.output_validation"):
+                return output_model.model_validate_json(content)
         except ValidationError as exc:
-            logger.error(
-                "Payload inválido do agente %s (max_tokens=%s):\n%r\nErros: %s",
-                self.name, self.max_output_tokens, content, exc.errors(),
+            logger.warning(
+                "Structured output validation failed for model %s (%d validation errors).",
+                self.model,
+                len(exc.errors()),
             )
             raise MultiAgentOutputError from exc
 

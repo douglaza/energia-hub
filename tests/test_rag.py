@@ -263,6 +263,8 @@ def test_openai_embeddings_require_a_configured_key_when_rag_is_enabled():
             _env_file=None,
             rag_enabled=True,
             rag_embedding_provider="openai",
+            rag_embedding_api_key=None,
+            openai_api_key=None,
         )
 
 

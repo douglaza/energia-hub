@@ -144,31 +144,45 @@ def test_multi_agent_run_is_structured_idempotent_and_preserves_human_workflow(c
             f"/documents/{document_id}/multi-agent-analysis",
         )
 
-        assert response.status_code == 200
+        assert response.status_code == 202
+        assert response.headers["location"] == (
+            f"/documents/{document_id}/multi-agent-analysis"
+        )
+        assert response.headers["retry-after"] == "2"
         result = response.json()
-        assert result["status"] == "succeeded"
-        assert result["completed_steps"] == [
+        assert result["status"] == "queued"
+        assert calls == {step: 1 for step in _OUTPUTS}
+        fetched = client.get(
+            f"/documents/{document_id}/multi-agent-analysis",
+        )
+        assert fetched.status_code == 200
+        completed = fetched.json()
+        assert completed["status"] == "succeeded"
+        assert completed["completed_steps"] == [
             "classifier",
             "extractor",
             "compliance",
             "reviewer",
         ]
-        assert result["outputs"]["classification"]["document_type"] == "technical_report"
-        assert result["outputs"]["reviewer_checklist"]["items"]
-        assert calls == {step: 1 for step in _OUTPUTS}
+        assert completed["outputs"]["classification"]["document_type"] == "technical_report"
+        assert completed["outputs"]["reviewer_checklist"]["items"]
+        metrics = client.get("/metrics")
+        assert metrics.status_code == 200
+        assert "multi_agent_runs_total" in metrics.text
+        assert "llm_requests_total" in metrics.text
 
         repeated = client.post(
             f"/documents/{document_id}/multi-agent-analysis",
         )
         assert repeated.status_code == 200
-        assert repeated.json()["run_id"] == result["run_id"]
+        assert repeated.json()["run_id"] == completed["run_id"]
         assert calls == {step: 1 for step in _OUTPUTS}
 
-        fetched = client.get(
+        fetched_again = client.get(
             f"/documents/{document_id}/multi-agent-analysis",
         )
-        assert fetched.status_code == 200
-        assert fetched.json()["run_id"] == result["run_id"]
+        assert fetched_again.status_code == 200
+        assert fetched_again.json()["run_id"] == completed["run_id"]
 
         document = client.get(f"/documents/{document_id}").json()
         assert document["status"] == "pending_review"
@@ -190,10 +204,10 @@ def test_multi_agent_retry_resumes_from_last_persisted_stage_without_repeating_c
     )
     document_id = upload_document(client)
     try:
-        failed = client.post(
+        accepted = client.post(
             f"/documents/{document_id}/multi-agent-analysis",
         )
-        assert failed.status_code == 502
+        assert accepted.status_code == 202
 
         partial = client.get(
             f"/documents/{document_id}/multi-agent-analysis",
@@ -217,9 +231,13 @@ def test_multi_agent_retry_resumes_from_last_persisted_stage_without_repeating_c
             f"/documents/{document_id}/multi-agent-analysis",
         )
 
-        assert resumed.status_code == 200
-        assert resumed.json()["status"] == "succeeded"
-        assert resumed.json()["completed_steps"] == [
+        assert resumed.status_code == 202
+        completed = client.get(
+            f"/documents/{document_id}/multi-agent-analysis",
+        )
+        assert completed.status_code == 200
+        assert completed.json()["status"] == "succeeded"
+        assert completed.json()["completed_steps"] == [
             "classifier",
             "extractor",
             "compliance",

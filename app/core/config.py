@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     multi_agent_enabled: bool = False
     multi_agent_max_output_tokens: int = Field(default=1200, ge=128, le=4000)
     multi_agent_run_stale_seconds: int = Field(default=1200, ge=60, le=7200)
+    otel_enabled: bool = False
+    otel_exporter_otlp_endpoint: str = "http://localhost:4317"
+    otel_service_name: str = Field(default="energia-review-hub", min_length=1, max_length=120)
 
     @model_validator(mode="after")
     def validate_llm_configuration(self):

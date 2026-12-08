@@ -17,6 +17,7 @@ A análise usa PyMuPDF e, quando necessário, Tesseract OCR; OpenAI ou Ollama po
 - `app/core/security.py`: hash/validação de senha, normalização de username e validação de `JWT_SECRET_KEY`.
 - `app/core/config.py`: configurações via `pydantic-settings` e `.env`, incluindo segredo JWT e durações dos tokens.
 - `app/core/database.py`: configuração da engine PostgreSQL/psycopg e sessões SQLAlchemy.
+- `app/services/observability.py`: métricas Prometheus e configuração de tracing OpenTelemetry; labels/atributos são controlados e não incluem conteúdo documental.
 - `app/services/`: regras de documentos, autenticação, extração de PDF/OCR, tool calling, RAG e multiagentes. `rag_service.py` coordena extração, chunking por página, embeddings, recuperação com fontes e resposta Agno; `multi_agent_graph.py` define os nós LangGraph e `multi_agent_service.py` coordena execução, retomada e integração com o domínio.
 - `app/repositories/`: SQL para documentos, análises, chunks vetoriais, execuções multiagentes, usuários/tokens e auditoria; a busca pgvector e persistência de chunks ficam em `rag_repository.py`, e a execução/etapas multiagentes em `multi_agent_repository.py`.
 - `app/cli.py`: provisiona contas locais sem cadastro público; solicita a senha sem exibi-la.
@@ -24,6 +25,7 @@ A análise usa PyMuPDF e, quando necessário, Tesseract OCR; OpenAI ou Ollama po
 - PostgreSQL com extensão pgvector: persistência em Docker Compose; `data/uploads/`: PDFs com nomes internos gerados, em volume persistente.
 - PyMuPDF extrai texto e Tesseract trata páginas digitalizadas; um cliente OpenAI configurado por startup acessa OpenAI ou uma API compatível do Ollama. Agno e o embedder escolhido só são inicializados no startup quando `RAG_ENABLED=true`; LangGraph e o pool de checkpoints só são inicializados quando `MULTI_AGENT_ENABLED=true`.
 - `tests/`: testes pytest com banco PostgreSQL dedicado e diretórios temporários para uploads.
+- `observability/`: scraping Prometheus e provisionamento do dashboard/datasource Grafana.
 
 Fluxo de dependências:
 
@@ -52,6 +54,10 @@ Repositórios (SQLAlchemy / consultas SQL)
         +----> LangGraph → Classifier → Extractor → Compliance → Reviewer
                      |                         |
                      +---- PostgreSQLSaver ----+----> resultados versionados/auditoria
+        |
+        +----> Prometheus /metrics → Grafana
+        |
+        +----> spans OpenTelemetry → Jaeger
 ```
 
 ## Autenticação e autorização
@@ -65,9 +71,12 @@ Repositórios (SQLAlchemy / consultas SQL)
 - `/audit-logs` é acessível a Admin e Supervisor; registra `document_created`, `document_uploaded`, `workflow_transitioned`, `analysis_requested`, `analysis_succeeded`, `analysis_failed`, `tool_invoked`, `tool_invocation_denied`, `tool_invocation_failed`, eventos de autenticação/refresh e `review_approved`/`review_rejected`. Conteúdo de documentos, perguntas, argumentos de busca, senhas, tokens e respostas completas do modelo não são incluídos nos eventos.
 - `POST /assistant/query` exige usuário autenticado. As três ferramentas são read-only e respeitam o acesso a metadados já concedido aos perfis autenticados. Chamadas e negações ficam auditadas sem pergunta ou argumentos de busca.
 - `POST /assistant/rag` e `POST /documents/{id}/index` exigem autenticação. RAG usa somente PDFs enviados, registra fontes por página e audita sucesso/falha sem pergunta ou conteúdo. Indexação e respostas não mudam workflow nem status de revisão.
-- O workflow multiagente é opcional (`MULTI_AGENT_ENABLED=false` por padrão) e exige um provedor LLM ativo. `POST` e `GET /documents/{id}/multi-agent-analysis` executam/retomam e consultam a execução; os quatro nós sequenciais produzem classificação, extração, triagem documental preliminar e checklist humano com schemas Pydantic.
+- O workflow multiagente é opcional (`MULTI_AGENT_ENABLED=false` por padrão) e exige um provedor LLM ativo. `POST /documents/{id}/multi-agent-analysis` enfileira a execução e responde `202`; uma tarefa local de background usa sessão independente, e o `GET` consulta o estado/resultado. Os quatro nós sequenciais produzem classificação, extração, triagem documental preliminar e checklist humano com schemas Pydantic.
 - O estado de domínio e os resultados validados por etapa ficam em `multi_agent_runs`; o checkpoint do grafo fica nas tabelas gerenciadas por PostgreSQLSaver. O texto extraído é passado pelo contexto de runtime e não é serializado no estado/checkpoint do LangGraph. Os resultados podem conter dados do documento. Reexecuções reutilizam etapas concluídas; uma execução ativa não pode ser reclamada antes do limite de inatividade configurado.
 - Multiagentes só aceita documentos enviados, ainda `pending_review` e em `PROCESSING`, `ANALYZED` ou `PENDING_REVIEW`. O fluxo não altera estado, status ou revisão; Compliance não emite parecer jurídico/regulatório, e Reviewer não decide. A decisão humana continua exclusiva de `POST /documents/{id}/review`.
+- A execução multiagente em background é local ao processo, sem fila distribuída. Estado e saídas por etapa persistem no PostgreSQL; após reinício, `POST` pode retomar uma execução interrompida quando o bloqueio expirar, sem repetir etapas salvas.
+- `/metrics` expõe métricas Prometheus sem autenticação para scrape local. `documents_processed_total` conta execuções de análise/multiagentes persistidas por outcome, `analysis_duration_seconds` mede a solicitação de análise, `llm_requests_total` separa provedor/operação/outcome e `multi_agent_runs_total` conta execuções por outcome. Labels não usam valores controlados por usuário.
+- Quando `OTEL_ENABLED=true`, OpenTelemetry exporta traces OTLP; spans cobrem análise, extração, OCR, chamada LLM, validação e cada nó multiagente. Não adicionar prompts, respostas, conteúdo, identificadores de documentos nem mensagens completas de exceção em atributos/eventos. Exportador e recursos são configurados no startup e fechados no lifespan.
 - Análises de PDF são opcionais (`LLM_PROVIDER=disabled` por padrão); OpenAI exige `OPENAI_API_KEY`, Ollama usa endpoint compatível com API OpenAI. O cliente é criado e fechado no lifespan da aplicação.
 
 ## Workflow, fluxo principal e invariantes
@@ -89,12 +98,13 @@ Repositórios (SQLAlchemy / consultas SQL)
 
 ## Ferramentas e execução
 
-- Python 3.11+; FastAPI, Pydantic v2, SQLAlchemy 2.1, PostgreSQL/psycopg/pgvector, Alembic, PyMuPDF, pytesseract, Agno, LangGraph/PostgreSQLSaver e sentence-transformers.
+- Python 3.11+; FastAPI, Pydantic v2, SQLAlchemy 2.1, PostgreSQL/psycopg/pgvector, Alembic, PyMuPDF, pytesseract, Agno, LangGraph/PostgreSQLSaver, sentence-transformers, Prometheus client e OpenTelemetry SDK/OTLP.
 - PyJWT para tokens; `pwdlib[argon2]` para hash; `python-multipart` para formulários/upload; Uvicorn para servir a API.
 - Docker Compose executa API e banco; `/docs` expõe Swagger UI e `/redoc` a documentação alternativa.
 - Tesseract OCR é instalado na imagem Docker com português e inglês. `LLM_PROVIDER` escolhe `disabled`, `openai` ou `ollama`.
 - `RAG_ENABLED` controla a inicialização do agente Agno e do embedder. Embeddings locais usam Sentence Transformers; embeddings externos podem usar uma API OpenAI-compatible. Ambos devem produzir 384 dimensões para a tabela vetorial.
 - `MULTI_AGENT_ENABLED` controla a inicialização do grafo e do pool/checkpointer PostgreSQL; exige `LLM_PROVIDER=openai` ou `ollama`. O pool e PostgreSQLSaver são criados e fechados no lifespan da API; o endpoint usa uma sessão SQLAlchemy injetada por requisição.
+- `OTEL_ENABLED` controla a configuração do exportador OTLP no startup; `OTEL_EXPORTER_OTLP_ENDPOINT` aponta para Jaeger. Prometheus consulta `/metrics`; Grafana consome Prometheus e carrega o dashboard provisionado. Compose liga os serviços locais e limita as portas publicadas a loopback.
 - pytest e HTTPX para testes; `TEST_DATABASE_URL` deve apontar ao banco PostgreSQL dedicado `energia_test`.
 
 Configure `.env` antes de iniciar: copie `.env.example`, gere uma chave com `openssl rand -hex 32` e substitua o placeholder `JWT_SECRET_KEY`; também troque a senha local de PostgreSQL. O Compose aplica migrações e inicia a API. Em seguida, crie o primeiro usuário:
@@ -117,6 +127,7 @@ Para executar Uvicorn no host, suba só `postgres` com `docker compose up -d pos
 - Tool calling deve manter allowlist explícita, argumentos validados, limite de chamadas, autorização por ferramenta e auditoria sem conteúdo sensível. Nunca oferecer ferramentas de aprovação/rejeição ou SQL arbitrário.
 - RAG deve limitar-se a fontes carregadas/autorizadas, preservar documento e página de cada trecho, aplicar limiar de similaridade e declarar evidência insuficiente. Não persistir perguntas ou conteúdo nos logs e nunca produzir decisão automática.
 - O grafo multiagente deve manter nós sequenciais e saídas estruturadas, persistir resultados por etapa para retomada e não guardar texto bruto no estado/checkpoint. Prompts tratam conteúdo documental e resultados de agentes como dados não confiáveis; nenhum agente pode aprovar, rejeitar ou avançar workflow.
+- Métricas devem usar labels enumeradas/de baixa cardinalidade. Traces devem conter apenas metadados operacionais necessários; nunca registrar dados documentais, prompts/respostas, tokens, credenciais ou mensagens de exceção que possam incluir entrada do modelo.
 - Configurar recursos durante o startup e injetar sessões por requisição. Imports não devem conectar/criar banco ou diretórios.
 - Manter explícitos erros de domínio/HTTP; não substituir erros por sucesso ou defaults silenciosos.
 - Criar testes focados para novos comportamentos e executar os testes existentes relacionados; persistência deve ser testada com PostgreSQL.
@@ -127,6 +138,7 @@ Para executar Uvicorn no host, suba só `postgres` com `docker compose up -d pos
 | Método | Caminho | Acesso / função |
 |---|---|---|
 | GET | `/health` | Público; verificar se o processo responde |
+| GET | `/metrics` | Público na configuração local; métricas Prometheus |
 | POST | `/login` | Público; OAuth2 Password Flow, emite tokens |
 | POST | `/refresh` | Público com refresh token; rotaciona token |
 | GET | `/audit-logs` | Admin/Supervisor; consulta paginada |
@@ -146,4 +158,4 @@ Para executar Uvicorn no host, suba só `postgres` com `docker compose up -d pos
 | POST | `/documents/{document_id}/review` | Admin/Supervisor; decisão humana explícita |
 | GET | `/documents/{document_id}/reviews` | Autenticado; histórico da revisão |
 
-Mais detalhes de uso e configuração dos provedores de IA estão no `README.md`; os tutoriais de segurança, workflow e multiagentes estão em `data/tutorials/03-tutorial-seguranca-governanca.html`, `data/tutorials/04-tutorial-workflow-corporativo.html` e `data/tutorials/08-tutorial-multiagentes-langgraph.html`; as fases futuras estão em `CRONOGRAMA.md`.
+Mais detalhes de uso e configuração estão no `README.md`; os tutoriais de segurança, workflow, multiagentes e observabilidade estão em `data/tutorials/03-tutorial-seguranca-governanca.html`, `data/tutorials/04-tutorial-workflow-corporativo.html`, `data/tutorials/08-tutorial-multiagentes-langgraph.html` e `data/tutorials/09-tutorial-observabilidade.html`; as fases futuras estão em `CRONOGRAMA.md`.
